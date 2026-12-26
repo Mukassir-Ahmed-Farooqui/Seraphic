@@ -47,8 +47,8 @@ val LocalS = staticCompositionLocalOf { DarkColors }
 val S: SColors @Composable get() = LocalS.current
 
 val Serif = FontFamily(
-    Font(R.font.instrument_serif, FontWeight.Normal, FontStyle.Normal),
-    Font(R.font.instrument_serif_italic, FontWeight.Normal, FontStyle.Italic),
+    Font(R.font.serif_display, FontWeight.Normal, FontStyle.Normal),
+    Font(R.font.serif_display_italic, FontWeight.Normal, FontStyle.Italic),
 )
 val Inter = FontFamily(
     Font(R.font.inter_300, FontWeight.Light),

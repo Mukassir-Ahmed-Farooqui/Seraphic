@@ -44,6 +44,15 @@ data class Settings(
     val hidden: Set<String> = emptySet(),
     val folders: List<Folder> = emptyList(),
     val todos: List<Todo> = emptyList(),
+    // Phase 2
+    val rules: Map<String, Rule> = emptyMap(),
+    val blocks: List<Block> = emptyList(),
+    val schedules: List<Schedule> = Store.defaultSchedules(),
+    val focus: Focus? = null,
+    val partner: Partner? = null,
+    val holding: List<Holding> = emptyList(),
+    val stats: Stats = Stats(),
+    val lockWall: Int = -1,              // index of the bundled lock screen picked, -1 none
 )
 
 class Store(private val ctx: Context) {
@@ -131,7 +140,41 @@ class Store(private val ctx: Context) {
         })
     }
 
+    // ---------- intentions ----------
+    fun setRule(r: Rule) = update { it.copy(rules = it.rules + (r.pkg to r)) }
+    fun removeRule(pkg: String) = update { it.copy(rules = it.rules - pkg) }
+    /** Distractions picked in onboarding start with the design's default rule. */
+    fun seedRules() = update { s ->
+        val add = s.distractions.filter { it !in s.rules }.associateWith { Rule(it) }
+        if (add.isEmpty()) s else s.copy(rules = s.rules + add)
+    }
+
+    // ---------- blocks ----------
+    fun addBlock(b: Block) = update { s -> s.copy(blocks = s.blocks.filter { it.until > System.currentTimeMillis() } + b) }
+    fun endBlock(id: String) = update { s -> s.copy(blocks = s.blocks.filterNot { it.id == id }) }
+    fun setSchedule(x: Schedule) = update { s ->
+        s.copy(schedules = if (s.schedules.any { it.id == x.id }) s.schedules.map { if (it.id == x.id) x else it } else s.schedules + x)
+    }
+    fun startFocus(minutes: Int, allowed: Set<String>, label: String = "Focus") = update {
+        val now = System.currentTimeMillis(); it.copy(focus = Focus(now, now + minutes * 60_000L, label, allowed))
+    }
+    fun endFocus() = update { it.copy(focus = null) }
+
+    // ---------- stats ----------
+    fun recordSkip(pkg: String, savedMs: Long) = update { s ->
+        val st = s.stats.rolled()
+        s.copy(stats = st.copy(skipped = st.skipped + 1, wonBackMs = st.wonBackMs + savedMs, skipsByPkg = st.skipsByPkg + (pkg to (st.skipsByPkg[pkg] ?: 0) + 1)))
+    }
+    fun recordShorts() = update { s ->
+        val now = System.currentTimeMillis(); val st = s.stats
+        val fresh = now - st.shortsWeekStart > 7 * 86_400_000L
+        s.copy(stats = st.copy(shortsWeek = if (fresh) 1 else st.shortsWeek + 1, shortsWeekStart = if (fresh) now else st.shortsWeekStart))
+    }
+
     companion object {
+        fun today(): Int = Calendar.getInstance().let { it.get(Calendar.YEAR) * 10000 + (it.get(Calendar.MONTH) + 1) * 100 + it.get(Calendar.DAY_OF_MONTH) }
+        fun Stats.rolled(): Stats = if (day == today()) this else copy(day = today(), skipped = 0, wonBackMs = 0)
+
         fun last4am(now: Long = System.currentTimeMillis()): Long {
             val c = Calendar.getInstance().apply { timeInMillis = now; set(Calendar.HOUR_OF_DAY, 4); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0) }
             if (c.timeInMillis > now) c.add(Calendar.DAY_OF_YEAR, -1)
@@ -147,8 +190,25 @@ class Store(private val ctx: Context) {
             put("renamed", JSONObject(s.renamed))
             put("hidden", JSONArray(s.hidden.toList()))
             put("folders", JSONArray(s.folders.map { JSONObject().put("id", it.id).put("name", it.name).put("apps", JSONArray(it.apps)) }))
+            put("rules", JSONArray(s.rules.values.map { RulesJson.rule(it) }))
+            put("blocks", JSONArray(s.blocks.map { RulesJson.block(it) }))
+            put("schedules", JSONArray(s.schedules.map { RulesJson.schedule(it) }))
+            s.focus?.let { put("focus", RulesJson.focus(it)) }
+            s.partner?.let { put("partner", JSONObject().put("name", it.name).put("secret", it.secret)) }
+            put("holding", JSONArray(s.holding.map { JSONObject().put("name", it.name).put("secret", it.secret) }))
+            put("stats", RulesJson.stats(s.stats))
+            put("lockWall", s.lockWall)
             put("todos", JSONArray(s.todos.map { JSONObject().put("id", it.id).put("text", it.text).put("done", it.done).put("note", it.note).put("doneAt", it.doneAt) }))
         }.toString()
+
+        private fun JSONArray?.objs(): List<JSONObject> = if (this == null) emptyList() else (0 until length()).map { getJSONObject(it) }
+
+        /** The three schedules from the design, off until the user picks apps for them. */
+        fun defaultSchedules() = listOf(
+            Schedule("wind", "Wind down", 22 * 60 + 30, 7 * 60, on = false),
+            Schedule("morn", "Slow mornings", 7 * 60, 8 * 60 + 30, days = 0b0011111, on = false),
+            Schedule("study", "Study hours", 16 * 60, 19 * 60, days = 0b0111111, on = false),
+        )
 
         private fun JSONArray?.strings(): List<String> = if (this == null) emptyList() else (0 until length()).map { getString(it) }
 
@@ -163,6 +223,14 @@ class Store(private val ctx: Context) {
                 renamed = o.optJSONObject("renamed")?.let { r -> r.keys().asSequence().associateWith { r.getString(it) } } ?: emptyMap(),
                 hidden = o.optJSONArray("hidden").strings().toSet(),
                 folders = o.optJSONArray("folders")?.let { a -> (0 until a.length()).map { i -> a.getJSONObject(i).let { Folder(it.getString("id"), it.getString("name"), it.optJSONArray("apps").strings()) } } } ?: emptyList(),
+                rules = o.optJSONArray("rules").objs().map { RulesJson.rule(it) }.associateBy { it.pkg },
+                blocks = o.optJSONArray("blocks").objs().map { RulesJson.block(it) },
+                schedules = if (o.has("schedules")) o.optJSONArray("schedules").objs().map { RulesJson.schedule(it) } else defaultSchedules(),
+                focus = o.optJSONObject("focus")?.let { RulesJson.focus(it) },
+                partner = o.optJSONObject("partner")?.let { Partner(it.optString("name"), it.optString("secret")) },
+                holding = o.optJSONArray("holding").objs().map { Holding(it.optString("name"), it.optString("secret")) },
+                stats = o.optJSONObject("stats")?.let { RulesJson.stats(it) } ?: Stats(),
+                lockWall = o.optInt("lockWall", -1),
                 todos = o.optJSONArray("todos")?.let { a -> (0 until a.length()).map { i -> a.getJSONObject(i).let { Todo(it.getString("id"), it.getString("text"), it.optBoolean("done"), it.optString("note"), it.optLong("doneAt")) } } } ?: emptyList(),
             )
         }.getOrDefault(Settings())

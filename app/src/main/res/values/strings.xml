@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Seraphic</string>
+    <string name="a11y_desc">Seraphic notices which app is open so it can pause apps you chose. It never reads messages, passwords or typing, stores nothing it sees, and sends nothing anywhere.</string>
+</resources>

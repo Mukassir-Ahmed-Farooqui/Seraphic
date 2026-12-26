@@ -1,0 +1,481 @@
+package app.seraphic
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.TimePickerDialog
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.provider.AlarmClock
+import android.provider.CalendarContract
+import android.provider.MediaStore
+import android.text.format.DateFormat
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.core.view.WindowCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.LifecycleEventObserver
+import app.seraphic.data.Settings
+import app.seraphic.data.ThemeMode
+import app.seraphic.sys.AppInfo
+import app.seraphic.sys.Apps
+import app.seraphic.sys.Contacts
+import app.seraphic.sys.Perms
+import app.seraphic.sys.Usage
+import app.seraphic.ui.*
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+enum class Route { Welcome, Goals, Reality, Essentials, Distractions, Permissions, Accessibility, Ready, Home, Drawer, Search, Today }
+
+private val ONBOARDING = listOf(Route.Welcome, Route.Goals, Route.Reality, Route.Essentials, Route.Distractions, Route.Permissions, Route.Ready)
+
+class MainActivity : ComponentActivity() {
+    private val homePressed = MutableStateFlow(0)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
+        super.onCreate(savedInstanceState)
+        setContent { Root(homePressed) }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.action == Intent.ACTION_MAIN) homePressed.value++
+    }
+
+    override fun onResume() {
+        super.onResume()
+        app.refreshLive()
+    }
+}
+
+@SuppressLint("WrongConstant")
+private fun expandNotifications(ctx: android.content.Context) {
+    runCatching {
+        val sb = ctx.getSystemService("statusbar")
+        Class.forName("android.app.StatusBarManager").getMethod("expandNotificationsPanel").invoke(sb)
+    }
+}
+
+@Composable
+private fun Root(homePressed: MutableStateFlow<Int>) {
+    val ctx = LocalContext.current
+    val a = ctx.app
+    val st by a.store.state.collectAsState()
+    val apps by a.apps.collectAsState()
+    val todayUsage by a.today.collectAsState()
+    val week by a.week.collectAsState()
+    val battery by a.battery.collectAsState()
+    val next by a.next.collectAsState()
+
+    val light = when (st.theme) { ThemeMode.Dark -> false; ThemeMode.Paper -> true; ThemeMode.System -> !isSystemInDarkTheme() }
+    val activity = ctx as ComponentActivity
+    SideEffect {
+        WindowCompat.getInsetsController(activity.window, activity.window.decorView).apply {
+            isAppearanceLightStatusBars = light; isAppearanceLightNavigationBars = light
+        }
+    }
+
+    var route by remember { mutableStateOf(if (st.onboarded) Route.Home else Route.Welcome) }
+    var resumeTick by remember { mutableIntStateOf(0) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    androidx.compose.runtime.DisposableEffect(lifecycle) {
+        val obs = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_RESUME) resumeTick++ }
+        lifecycle.addObserver(obs); onDispose { lifecycle.removeObserver(obs) }
+    }
+
+    // Overlays
+    var sheetKey by remember { mutableStateOf<String?>(null) }
+    var folderId by remember { mutableStateOf<String?>(null) }
+    var options by remember { mutableStateOf(false) }
+    var pickFor by remember { mutableStateOf<String?>(null) }
+    var toast by remember { mutableStateOf<String?>(null) }
+    var toastText by remember { mutableStateOf("") }
+    var editingHome by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+    var drawerFilter by remember { mutableIntStateOf(0) }
+    val kb = LocalSoftwareKeyboardController.current
+
+    fun say(t: String) { toastText = t; toast = t }
+    LaunchedEffect(toast) { if (toast != null) { delay(2200); toast = null } }
+
+    fun closeAll() { sheetKey = null; folderId = null; options = false; pickFor = null }
+    val hp by homePressed.collectAsState()
+    LaunchedEffect(hp) { if (hp > 0 && st.onboarded) { closeAll(); kb?.hide(); query = ""; route = Route.Home } }
+
+    // Clock ticks on the minute
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(60_000 - now % 60_000) } }
+    LaunchedEffect(Unit) { a.refreshWeek() }
+
+    val byKey = remember(apps) { apps.associateBy { it.key } }
+    fun label(ai: AppInfo) = st.renamed[ai.key] ?: ai.label
+    fun launch(ai: AppInfo) { Apps.launch(ctx, ai) }
+
+    val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { resumeTick++; a.refreshLive() }
+    val homeRole = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { resumeTick++ }
+
+    fun requestHome() {
+        if (Perms.isHome(ctx)) { Apps.safeStart(ctx, Intent(android.provider.Settings.ACTION_HOME_SETTINGS)); return }
+        runCatching { homeRole.launch(Perms.homeIntent(ctx)) }.onFailure { Apps.safeStart(ctx, Intent(android.provider.Settings.ACTION_HOME_SETTINGS)) }
+    }
+
+    val ins = rememberSystemInsets()
+    SeraphicTheme(light) {
+        CompositionLocalProvider(LocalInsets provides ins) {
+            Box(Modifier.fillMaxSize()) {
+                AnimatedContent(
+                    route, label = "route",
+                    transitionSpec = {
+                        val onb = initialState in ONBOARDING || initialState == Route.Accessibility
+                        when {
+                            targetState == Route.Drawer || targetState == Route.Today ->
+                                (slideInVertically(spring(dampingRatio = 0.9f, stiffness = 380f)) { it / 3 } + fadeIn(tween(200))) togetherWith fadeOut(tween(150))
+                            initialState == Route.Drawer || initialState == Route.Today ->
+                                fadeIn(tween(220)) togetherWith (slideOutVertically(tween(220)) { it / 3 } + fadeOut(tween(180)))
+                            onb && targetState != Route.Home ->
+                                (slideInHorizontally(tween(320)) { it / 5 } + fadeIn(tween(260))) togetherWith (slideOutHorizontally(tween(260)) { -it / 6 } + fadeOut(tween(180)))
+                            else -> fadeIn(tween(220)) togetherWith fadeOut(tween(160))
+                        }
+                    },
+                ) { r ->
+                    when (r) {
+                        Route.Welcome -> WelcomeScreen { route = Route.Goals }
+                        Route.Goals -> GoalsScreen(
+                            st.goals, { g -> a.store.update { it.copy(goals = if (g in it.goals) it.goals - g else it.goals + g) } },
+                            { route = Route.Reality }, { route = Route.Reality },
+                        )
+                        Route.Reality -> {
+                            val granted = remember(resumeTick) { Usage.granted(ctx) }
+                            LaunchedEffect(granted) { if (granted) a.refreshWeek() }
+                            val w = week
+                            val rows = w?.perApp?.mapNotNull { u -> apps.firstOrNull { it.pkg == u.pkg }?.let { RealityRow(label(it), u.ms) } } ?: emptyList()
+                            RealityScreen(
+                                granted && w != null, w?.dailyAvgMs ?: 0, w?.dailyUnlocks ?: 0, rows,
+                                onGrant = { Apps.safeStart(ctx, Perms.usageIntent(ctx)) },
+                                onContinue = { route = Route.Essentials }, onSkip = { route = Route.Essentials },
+                            )
+                        }
+                        Route.Essentials -> {
+                            val defaults = remember(apps) { Defaults.essentials(ctx, apps) }
+                            LaunchedEffect(defaults) {
+                                if (st.home.isEmpty() && defaults.isNotEmpty() && !editingHome) a.store.update { it.copy(home = defaults.take(6)) }
+                            }
+                            val ordered = remember(apps, defaults) {
+                                val d = defaults.mapNotNull { byKey[it] }
+                                d + apps.filter { it.key !in defaults }
+                            }
+                            val homeKeys = st.home.filter { !it.startsWith("folder:") }
+                            EssentialsScreen(
+                                ordered.map { PickApp(it.key, label(it)) }, homeKeys,
+                                onToggle = { a.store.toggleHome(it) },
+                                onContinue = { if (editingHome) { editingHome = false; route = Route.Home } else route = Route.Distractions },
+                                onSkip = { if (editingHome) { editingHome = false; route = Route.Home } else route = Route.Distractions },
+                                max = 7 - st.home.count { it.startsWith("folder:") },
+                            )
+                        }
+                        Route.Distractions -> {
+                            val items = remember(apps, week) { Defaults.distractions(ctx, apps, week, st.home) }
+                            LaunchedEffect(items) {
+                                if (st.distractions.isEmpty() && items.isNotEmpty()) a.store.update { it.copy(distractions = items.take(5).map { d -> d.pkg }.toSet()) }
+                            }
+                            DistractionsScreen(
+                                items.map { it.copy(label = byKey.values.firstOrNull { ai -> ai.pkg == it.pkg }?.let(::label) ?: it.label) },
+                                st.distractions,
+                                onToggle = { p -> a.store.update { it.copy(distractions = if (p in it.distractions) it.distractions - p else it.distractions + p) } },
+                                chips = st.pauseChip,
+                                onChip = { ch -> a.store.update { it.copy(pauseChip = if (ch in it.pauseChip) it.pauseChip - ch else it.pauseChip + ch) } },
+                                onContinue = { route = Route.Permissions }, onSkip = { route = Route.Permissions },
+                            )
+                        }
+                        Route.Permissions -> {
+                            val rows = remember(resumeTick) {
+                                listOf(
+                                    PermRow("home", "Home app", "So Seraphic replaces your home screen", I.grid, if (Perms.isHome(ctx)) PermState.Done else PermState.Allow, true),
+                                    PermRow("usage", "Usage access", "To show your real screen time", I.chart, if (Usage.granted(ctx)) PermState.Done else PermState.Allow, true),
+                                    PermRow("a11y", "Accessibility", "To notice which app is open and pause it", I.layers, if (Perms.accessibility(ctx)) PermState.Done else PermState.Allow, true),
+                                    PermRow("notif", "Notification access", "To filter noise and build digests", I.bell, if (Perms.notifications(ctx)) PermState.Done else PermState.Allow, true),
+                                    PermRow("cal", "Calendar", "For your next-event line on home", I.cal, if (Perms.calendar(ctx)) PermState.Done else PermState.Optional, false),
+                                )
+                            }
+                            PermissionsScreen(rows, onAction = { id ->
+                                when (id) {
+                                    "home" -> requestHome()
+                                    "usage" -> Apps.safeStart(ctx, Perms.usageIntent(ctx))
+                                    "a11y" -> route = Route.Accessibility
+                                    "notif" -> Apps.safeStart(ctx, Perms.notificationIntent())
+                                    "cal" -> permLauncher.launch(Manifest.permission.READ_CALENDAR)
+                                }
+                            }, onContinue = { route = if (st.onboarded) Route.Home else Route.Ready })
+                        }
+                        Route.Accessibility -> AccessibilityScreen(
+                            onBack = { route = Route.Permissions },
+                            onOpen = { Apps.safeStart(ctx, Perms.accessibilityIntent()); route = Route.Permissions },
+                            onNotNow = { route = Route.Permissions },
+                        )
+                        Route.Ready -> {
+                            val isHome = remember(resumeTick) { Perms.isHome(ctx) }
+                            ReadyScreen(st.home.size, st.distractions.size, isHome, onToggleHome = { requestHome() }, onGo = {
+                                a.store.update { it.copy(onboarded = true) }; a.refreshLive(); route = Route.Home
+                            })
+                        }
+                        Route.Home -> HomeScreen(
+                            homeState(st, byKey, now, battery, next, todayUsage.sumOf { it.ms }, ctx),
+                            HomeActions(
+                                onClock = { Apps.safeStart(ctx, Intent(AlarmClock.ACTION_SHOW_ALARMS)) },
+                                onDate = {
+                                    val uri = CalendarContract.CONTENT_URI.buildUpon().appendPath("time").appendPath(System.currentTimeMillis().toString()).build()
+                                    Apps.safeStart(ctx, Intent(Intent.ACTION_VIEW, uri))
+                                },
+                                onRing = { Apps.safeStart(ctx, Intent(Intent.ACTION_POWER_USAGE_SUMMARY)) },
+                                onOpenToday = { route = Route.Today },
+                                onToggleTodo = { a.store.toggleTodo(it) },
+                                onItem = { item ->
+                                    if (item.id.startsWith("folder:")) folderId = item.id.removePrefix("folder:")
+                                    else byKey[item.id]?.let(::launch)
+                                },
+                                onItemLong = { item -> if (item.id.startsWith("folder:")) folderId = item.id.removePrefix("folder:") else sheetKey = item.id },
+                                onPhone = { Apps.dialer(ctx) },
+                                onCamera = { if (!Apps.safeStart(ctx, Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA))) Apps.safeStart(ctx, Intent(MediaStore.ACTION_IMAGE_CAPTURE)) },
+                                onScreenTime = { if (!Usage.granted(ctx)) Apps.safeStart(ctx, Perms.usageIntent(ctx)) else say("${Usage.fmt(todayUsage.sumOf { it.ms })} on your phone today") },
+                                onSwipeUp = { drawerFilter = 0; route = Route.Drawer },
+                                onSwipeDown = { expandNotifications(ctx) },
+                                onLongPress = { options = true },
+                            ),
+                        )
+                        Route.Drawer -> {
+                            BackHandler { route = Route.Home }
+                            val visible = apps.filter { it.key !in st.hidden }
+                            val filters = buildList {
+                                add("All" to visible.size)
+                                st.folders.forEach { add(it.name to it.apps.count { k -> byKey.containsKey(k) }) }
+                                if (st.hidden.isNotEmpty()) add("Hidden" to st.hidden.count { byKey.containsKey(it) })
+                            }
+                            val f = drawerFilter.coerceIn(0, filters.lastIndex)
+                            val list: List<DrawerApp> = when {
+                                f == 0 -> (visible.map { DrawerApp(it.key, label(it)) } +
+                                    st.folders.map { DrawerApp("folder:${it.id}", it.name, it.apps.count { k -> byKey.containsKey(k) }) })
+                                    .sortedBy { it.label.lowercase(Locale.getDefault()) }
+                                f <= st.folders.size -> st.folders[f - 1].apps.mapNotNull { byKey[it] }.map { DrawerApp(it.key, label(it)) }
+                                else -> st.hidden.mapNotNull { byKey[it] }.map { DrawerApp(it.key, label(it)) }.sortedBy { it.label.lowercase() }
+                            }
+                            DrawerScreen(
+                                list, filters, f, { drawerFilter = it },
+                                onSearch = { query = ""; route = Route.Search },
+                                onApp = { d -> if (d.key.startsWith("folder:")) folderId = d.key.removePrefix("folder:") else byKey[d.key]?.let(::launch) },
+                                onAppLong = { d ->
+                                    when {
+                                        d.key.startsWith("folder:") -> folderId = d.key.removePrefix("folder:")
+                                        d.key in st.hidden -> { a.store.setHidden(d.key, false); say("${d.label} is back in your list") }
+                                        else -> sheetKey = d.key
+                                    }
+                                },
+                                onClose = { route = Route.Home },
+                            )
+                        }
+                        Route.Search -> {
+                            BackHandler { kb?.hide(); route = Route.Drawer }
+                            val q = query.trim()
+                            val results = remember(q, apps, st.renamed, st.hidden) {
+                                if (q.isEmpty()) emptyList() else apps.filter { it.key !in st.hidden }
+                                    .map { it to label(it) }
+                                    .filter { (_, l) -> l.contains(q, true) || l.split(' ').any { w -> w.startsWith(q, true) } }
+                                    .sortedWith(compareBy({ if (it.second.startsWith(q, true)) 0 else 1 }, { it.second.length }))
+                                    .map { (ai, l) -> DrawerApp(ai.key, l) }
+                            }
+                            val contactsOk = remember(resumeTick) { Perms.contacts(ctx) }
+                            var contacts by remember { mutableStateOf(emptyList<SearchContact>()) }
+                            LaunchedEffect(q, contactsOk) {
+                                contacts = if (q.length >= 2 && contactsOk) Contacts.search(ctx, q).map { SearchContact(it.name, it.type.ifEmpty { "Phone" }, it.number) } else emptyList()
+                            }
+                            SearchScreen(
+                                query, { query = it }, results, contacts, contactsOk,
+                                onApp = { d -> kb?.hide(); byKey[d.key]?.let(::launch); query = ""; route = Route.Home },
+                                onCall = { Apps.call(ctx, it.number) }, onText = { Apps.sms(ctx, it.number) },
+                                onAllowContacts = { permLauncher.launch(Manifest.permission.READ_CONTACTS) },
+                                onAddToday = { a.store.addTodo(it); say("Added to Today"); query = "" },
+                                onWeb = { Apps.web(ctx, it) },
+                                onClose = { kb?.hide(); route = Route.Drawer },
+                            )
+                        }
+                        Route.Today -> {
+                            BackHandler { kb?.hide(); route = Route.Home }
+                            TodayScreen(
+                                SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(Date(now)), st.todos,
+                                onToggle = { a.store.toggleTodo(it) }, onDelete = { a.store.deleteTodo(it) }, onMove = { f, t -> a.store.moveTodo(f, t) },
+                                onAdd = { t, n -> a.store.addTodo(t, n) }, onClose = { kb?.hide(); route = Route.Home },
+                                onClearDone = { a.store.update { it.copy(todos = it.todos.filterNot { t -> t.done }) } },
+                                onPickTime = { set ->
+                                    val c = java.util.Calendar.getInstance()
+                                    TimePickerDialog(ctx, android.R.style.Theme_DeviceDefault_Dialog_Alert, { _, h, m ->
+                                        val cal = java.util.Calendar.getInstance().apply { set(java.util.Calendar.HOUR_OF_DAY, h); set(java.util.Calendar.MINUTE, m) }
+                                        set(timeLabel(ctx, cal.timeInMillis))
+                                    }, c.get(java.util.Calendar.HOUR_OF_DAY) + 1, 0, DateFormat.is24HourFormat(ctx)).show()
+                                },
+                                autoFocus = st.todos.isEmpty(),
+                            )
+                        }
+                    }
+                }
+
+                // ---- overlays
+                val sheetApp = sheetKey?.let { byKey[it] }
+                val usage = sheetApp?.let { ap -> todayUsage.firstOrNull { it.pkg == ap.pkg } }
+                val inFolder = sheetApp?.let { ap -> st.folders.firstOrNull { ap.key in it.apps }?.name }
+                AppSheet(
+                    sheetApp?.let {
+                        AppSheetData(
+                            it.key, it.pkg, label(it),
+                            if (!Usage.granted(ctx)) "Usage access is off"
+                            else if (usage == null) "Not opened today" else "${Usage.fmt(usage.ms)} today · opened ${usage.opens} ${if (usage.opens == 1) "time" else "times"}",
+                            it.key in st.home, inFolder,
+                        )
+                    },
+                    st.folders.map { it.name }, onDismiss = { sheetKey = null },
+                    AppSheetActions(
+                        onRename = { v -> sheetKey?.let { a.store.rename(it, v) }; sheetKey = null },
+                        onFolder = { name -> sheetKey?.let { a.store.addToFolder(it, name) }; say("Moved to $name"); sheetKey = null },
+                        onRemoveFromFolder = { sheetKey?.let { a.store.removeFromFolder(it) }; sheetKey = null },
+                        onHide = { sheetKey?.let { a.store.setHidden(it, true) }; say("Hidden. Find it under Hidden in your app list."); sheetKey = null },
+                        onInfo = { sheetApp?.let { Apps.appInfo(ctx, it.pkg) }; sheetKey = null },
+                        onToggleHome = {
+                            sheetKey?.let { k ->
+                                if (k !in st.home && st.home.size >= 7) say("Home holds 7. Remove one first.") else a.store.toggleHome(k)
+                            }
+                        },
+                        onIntention = { say("Intention rules arrive in the next update") },
+                        onBlock = { say("Blocking arrives in the next update") },
+                        onGrayscale = { say("Per-app grayscale arrives in a later update") },
+                        onUninstall = { sheetApp?.let { Apps.uninstall(ctx, it.pkg) }; sheetKey = null },
+                    ),
+                )
+
+                val folder = st.folders.firstOrNull { it.id == folderId }
+                FolderPanel(
+                    folder?.let { f -> FolderView(f.id, f.name, f.apps.mapNotNull { byKey[it] }.map { DrawerApp(it.key, label(it)) }) },
+                    onDismiss = { folderId = null },
+                    onOpen = { d -> byKey[d.key]?.let(::launch); folderId = null },
+                    onMove = { from, to -> folder?.let { a.store.reorderFolder(it.id, from, to) } },
+                    onRename = { n -> folder?.let { a.store.renameFolder(it.id, n) } },
+                    onAddApps = { pickFor = folderId; folderId = null },
+                )
+                val pickFolder = st.folders.firstOrNull { it.id == pickFor }
+                PickAppsSheet(
+                    pickFolder != null, "Add to ${pickFolder?.name ?: ""}",
+                    apps.filter { it.key !in st.hidden }.map { DrawerApp(it.key, label(it)) }, pickFolder?.apps?.toSet() ?: emptySet(),
+                    onToggle = { k -> pickFolder?.let { f -> if (k in f.apps) a.store.removeFromFolder(k) else a.store.addToFolder(k, f.name) } },
+                    onDismiss = { val id = pickFor; pickFor = null; if (st.folders.any { it.id == id }) folderId = id },
+                )
+                HomeOptionsSheet(
+                    options, st.theme.ordinal, remember(resumeTick, options) { Perms.isHome(ctx) }, onDismiss = { options = false },
+                    onTheme = { i -> a.store.update { it.copy(theme = ThemeMode.entries[i]) } },
+                    onEditHome = { options = false; editingHome = true; route = Route.Essentials },
+                    onSetHome = { options = false; requestHome() },
+                    onPermissions = { options = false; route = Route.Permissions },
+                    version = BuildConfigLite.version(ctx),
+                )
+                Toast(if (toast != null) toastText else null)
+            }
+        }
+    }
+}
+
+private fun timeLabel(ctx: android.content.Context, t: Long): String =
+    if (DateFormat.is24HourFormat(ctx)) SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(t))
+    else SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(t)).lowercase(Locale.getDefault()).replace(":00", "")
+
+private fun homeState(
+    st: Settings, byKey: Map<String, AppInfo>, now: Long, battery: Int, next: app.seraphic.sys.NextEvent?, screenMs: Long,
+    ctx: android.content.Context,
+): HomeState {
+    val is24 = DateFormat.is24HourFormat(ctx)
+    val time = SimpleDateFormat(if (is24) "HH:mm" else "h:mm", Locale.getDefault()).format(Date(now))
+    val date = SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(Date(now))
+    val sub = next?.let { "${it.title} at ${SimpleDateFormat(if (is24) "HH:mm" else "h:mm", Locale.getDefault()).format(Date(it.begin))}" }
+        ?: if (Perms.calendar(ctx)) "Nothing else on the calendar today" else "Battery $battery%"
+    val items = st.home.mapNotNull { id ->
+        if (id.startsWith("folder:")) st.folders.firstOrNull { it.id == id.removePrefix("folder:") }?.let { f ->
+            HomeItem(id, f.name, f.apps.count { byKey.containsKey(it) })
+        } else byKey[id]?.let { HomeItem(id, st.renamed[id] ?: it.label) }
+    }
+    return HomeState(time, date, sub, battery, st.todos, items, if (Usage.granted(ctx)) "${Usage.fmt(screenMs)} today" else "Screen time off")
+}
+
+object BuildConfigLite {
+    fun version(ctx: android.content.Context): String =
+        runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "" }.getOrDefault("")
+}
+
+/** Sensible starting picks, found by asking Android which apps handle each everyday job. */
+object Defaults {
+    private fun pkgFor(ctx: android.content.Context, i: Intent): String? =
+        runCatching { ctx.packageManager.resolveActivity(i, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName }
+            .getOrNull()?.takeIf { it != "android" && !it.contains("resolver") }
+
+    fun essentials(ctx: android.content.Context, apps: List<AppInfo>): List<String> {
+        val wanted = listOfNotNull(
+            pkgFor(ctx, Intent(Intent.ACTION_DIAL)),
+            pkgFor(ctx, Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:"))),
+            pkgFor(ctx, Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=cafe"))),
+            pkgFor(ctx, Intent(Intent.ACTION_VIEW, CalendarContract.CONTENT_URI.buildUpon().appendPath("time").build())),
+            "com.google.android.keep", "com.samsung.android.app.notes",
+            "com.spotify.music",
+            pkgFor(ctx, Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)),
+            pkgFor(ctx, Intent(AlarmClock.ACTION_SHOW_ALARMS)),
+        ).distinct()
+        return wanted.mapNotNull { p -> apps.firstOrNull { it.pkg == p }?.key }
+    }
+
+    private val usual = listOf(
+        "com.instagram.android", "com.google.android.youtube", "com.twitter.android", "com.reddit.frontpage",
+        "com.netflix.mediaclient", "com.snapchat.android", "com.facebook.katana", "com.zhiliaoapp.musically",
+        "com.ss.android.ugc.trill", "in.mohalla.video", "com.linkedin.android", "com.pinterest",
+    )
+
+    fun distractions(ctx: android.content.Context, apps: List<AppInfo>, week: app.seraphic.sys.WeekUsage?, home: List<String>): List<Distraction> {
+        val homePkgs = home.mapNotNull { k -> apps.firstOrNull { it.key == k }?.pkg }.toSet()
+        val launchable = apps.associateBy { it.pkg }
+        val fromUsage = week?.perApp.orEmpty()
+            .filter { it.pkg in launchable && it.pkg !in homePkgs && it.ms > 5 * 60_000 }
+            .map { Distraction(it.pkg, launchable.getValue(it.pkg).label, it.ms) }
+        val known = usual.filter { it in launchable && fromUsage.none { d -> d.pkg == it } }
+            .map { Distraction(it, launchable.getValue(it).label, 0) }
+        val ranked = (fromUsage.filter { it.pkg in usual } + fromUsage.filter { it.pkg !in usual } + known)
+        return ranked.distinctBy { it.pkg }.take(6)
+    }
+}

@@ -1,0 +1,68 @@
+package app.seraphic
+
+import android.app.Application
+import android.content.Context
+import android.content.Intent
+import android.content.pm.LauncherApps
+import android.os.UserHandle
+import app.seraphic.data.Store
+import app.seraphic.sys.AppInfo
+import app.seraphic.sys.AppUsage
+import app.seraphic.sys.Apps
+import app.seraphic.sys.Battery
+import app.seraphic.sys.Cal
+import app.seraphic.sys.NextEvent
+import app.seraphic.sys.Usage
+import app.seraphic.sys.WeekUsage
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+
+class SeraphicApp : Application() {
+    lateinit var store: Store; private set
+    val apps = MutableStateFlow<List<AppInfo>>(emptyList())
+    val today = MutableStateFlow<List<AppUsage>>(emptyList())
+    val week = MutableStateFlow<WeekUsage?>(null)
+    val battery = MutableStateFlow(0)
+    val next = MutableStateFlow<NextEvent?>(null)
+    private val io = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    override fun onCreate() {
+        super.onCreate()
+        instance = this
+        store = Store(this)
+        // Settings are tiny; reading them up front avoids a flash of onboarding on every cold start.
+        runBlocking { store.load() }
+        refreshApps()
+        getSystemService(LauncherApps::class.java).registerCallback(object : LauncherApps.Callback() {
+            override fun onPackageRemoved(p: String?, u: UserHandle?) = refreshApps()
+            override fun onPackageAdded(p: String?, u: UserHandle?) = refreshApps()
+            override fun onPackageChanged(p: String?, u: UserHandle?) = refreshApps()
+            override fun onPackagesAvailable(p: Array<out String>?, u: UserHandle?, r: Boolean) = refreshApps()
+            override fun onPackagesUnavailable(p: Array<out String>?, u: UserHandle?, r: Boolean) = refreshApps()
+        })
+    }
+
+    fun refreshApps() { io.launch { apps.value = Apps.load(this@SeraphicApp) } }
+
+    fun refreshLive() {
+        io.launch {
+            battery.value = Battery.level(this@SeraphicApp)
+            next.value = Cal.next(this@SeraphicApp)
+            today.value = Usage.today(this@SeraphicApp)
+            store.rollover()
+        }
+    }
+
+    fun refreshWeek() { io.launch { week.value = if (Usage.granted(this@SeraphicApp)) Usage.week(this@SeraphicApp) else null } }
+
+    companion object {
+        lateinit var instance: SeraphicApp; private set
+    }
+}
+
+val Context.app: SeraphicApp get() = applicationContext as SeraphicApp
+@Suppress("unused") private fun Intent.noop() = this

@@ -51,14 +51,15 @@ val Serif = FontFamily(
     Font(R.font.serif_display_italic, FontWeight.Normal, FontStyle.Italic),
 )
 val Inter = FontFamily(
-    Font(R.font.inter_300, FontWeight.Light),
-    Font(R.font.inter_400, FontWeight.Normal),
-    Font(R.font.inter_500, FontWeight.Medium),
-    Font(R.font.inter_600, FontWeight.SemiBold),
+    Font(R.font.sans_400, FontWeight.Light),
+    Font(R.font.sans_400, FontWeight.Normal),
+    Font(R.font.sans_500, FontWeight.Medium),
+    Font(R.font.sans_600, FontWeight.SemiBold),
 )
 val Mono = FontFamily(
-    Font(R.font.jbm_400, FontWeight.Normal),
-    Font(R.font.jbm_500, FontWeight.Medium),
+    Font(R.font.mono_400, FontWeight.Normal),
+    Font(R.font.mono_400, FontWeight.Medium),
+    Font(R.font.mono_700, FontWeight.Bold),
 )
 
 /** CSS-like text: half-leading centered, no font padding. */

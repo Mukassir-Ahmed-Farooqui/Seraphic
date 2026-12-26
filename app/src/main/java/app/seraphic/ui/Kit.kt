@@ -1,5 +1,7 @@
 package app.seraphic.ui
 
+import kotlin.math.roundToInt
+import androidx.compose.ui.layout.layout
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -72,10 +74,22 @@ fun Txt(
     text: String, style: TextStyle, modifier: Modifier = Modifier, color: Color = Color.Unspecified,
     maxLines: Int = Int.MAX_VALUE, align: TextAlign? = null,
 ) {
+    // CSS line-height below the font's natural height: Android keeps the full ascent/descent
+    // on the outer lines, so crop the box the way a browser does (half-leading on each side).
+    val lines = remember { IntArray(1) { 1 } }
+    val lh = style.lineHeight
+    val box = if (lh.isSp) Modifier.layout { m, c ->
+        val p = m.measure(c.copy(minHeight = 0, maxHeight = androidx.compose.ui.unit.Constraints.Infinity))
+        val target = (lh.toPx() * lines[0]).roundToInt()
+        if (p.height > target) {
+            val off = (p.height - target) / 2
+            layout(p.width, target.coerceIn(c.minHeight, c.maxHeight)) { p.place(0, -off) }
+        } else layout(p.width, p.height.coerceIn(c.minHeight, c.maxHeight)) { p.place(0, 0) }
+    } else Modifier
     Text(
-        text, modifier, color = if (color == Color.Unspecified) S.text else color, style = style,
+        text, modifier.then(box), color = if (color == Color.Unspecified) S.text else color, style = style,
         maxLines = maxLines, overflow = if (maxLines == Int.MAX_VALUE) TextOverflow.Clip else TextOverflow.Ellipsis,
-        textAlign = align,
+        textAlign = align, onTextLayout = { lines[0] = it.lineCount },
     )
 }
 

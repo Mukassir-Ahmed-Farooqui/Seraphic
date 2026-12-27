@@ -36,6 +36,13 @@ class SeraphicApp : Application() {
         store = Store(this)
         // Settings are tiny; reading them up front avoids a flash of onboarding on every cold start.
         runBlocking { store.load() }
+        // Phase 1 users already picked distractions and the pause chip: give those apps their default rule once.
+        val prefs = getSharedPreferences("migrations", MODE_PRIVATE)
+        if (!prefs.getBoolean("rules_seeded", false)) {
+            val s = store.state.value
+            if (s.onboarded && "pause" in s.pauseChip) store.seedRules()
+            prefs.edit().putBoolean("rules_seeded", true).apply()
+        }
         refreshApps()
         getSystemService(LauncherApps::class.java).registerCallback(object : LauncherApps.Callback() {
             override fun onPackageRemoved(p: String?, u: UserHandle?) = refreshApps()

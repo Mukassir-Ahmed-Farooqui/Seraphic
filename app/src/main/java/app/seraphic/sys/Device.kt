@@ -221,12 +221,3 @@ object Contacts {
         }.getOrDefault(emptyList())
     }
 }
-
-/** Declared now so the permission can be granted during onboarding; the pause engine arrives in Phase 2. */
-class SeraphicAccessibilityService : AccessibilityService() {
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
-    override fun onInterrupt() {}
-}
-
-/** Declared now for onboarding; the notification filter arrives in Phase 4. */
-class SeraphicNotificationListener : NotificationListenerService()

@@ -46,36 +46,58 @@ import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.LifecycleEventObserver
-import app.seraphic.data.Settings
-import app.seraphic.data.ThemeMode
+import app.seraphic.ui.*
 import app.seraphic.sys.AppInfo
 import app.seraphic.sys.Apps
+import app.seraphic.data.Block
 import app.seraphic.sys.Contacts
+import app.seraphic.sys.FriendCode
+import app.seraphic.sys.Guard
+import app.seraphic.data.Holding
+import app.seraphic.sys.NextEvent
+import app.seraphic.data.Partner
 import app.seraphic.sys.Perms
+import app.seraphic.data.Rule
+import app.seraphic.data.Schedule
+import app.seraphic.data.Settings
+import app.seraphic.data.Store
+import app.seraphic.data.ThemeMode
+import app.seraphic.data.Unlock
 import app.seraphic.sys.Usage
-import app.seraphic.ui.*
+import app.seraphic.sys.WeekUsage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-enum class Route { Welcome, Goals, Reality, Essentials, Distractions, Permissions, Accessibility, Ready, Home, Drawer, Search, Today }
+enum class Route { Welcome, Goals, Reality, Essentials, Distractions, Permissions, Accessibility, Ready, Home, Drawer, Search, Today, Intentions, Rule, Blocks, Schedule }
 
 private val ONBOARDING = listOf(Route.Welcome, Route.Goals, Route.Reality, Route.Essentials, Route.Distractions, Route.Permissions, Route.Ready)
 
 class MainActivity : ComponentActivity() {
     private val homePressed = MutableStateFlow(0)
+    private val deepRule = MutableStateFlow<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        setContent { Root(homePressed) }
+        deepRule.value = intent?.getStringExtra(EXTRA_RULE)
+        setContent { Root(homePressed, deepRule) }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        intent.getStringExtra(EXTRA_RULE)?.let { deepRule.value = it; return }
         if (intent.action == Intent.ACTION_MAIN) homePressed.value++
+    }
+
+    companion object {
+        private const val EXTRA_RULE = "rule"
+        /** Opens the intention rule editor for [pkg] (from the Shorts screen). */
+        fun ruleIntent(ctx: android.content.Context, pkg: String): Intent =
+            Intent(ctx, MainActivity::class.java).putExtra(EXTRA_RULE, pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
 
     override fun onResume() {
@@ -93,7 +115,7 @@ private fun expandNotifications(ctx: android.content.Context) {
 }
 
 @Composable
-private fun Root(homePressed: MutableStateFlow<Int>) {
+private fun Root(homePressed: MutableStateFlow<Int>, deepRule: MutableStateFlow<String?>) {
     val ctx = LocalContext.current
     val a = ctx.app
     val st by a.store.state.collectAsState()
@@ -134,7 +156,21 @@ private fun Root(homePressed: MutableStateFlow<Int>) {
     fun say(t: String) { toastText = t; toast = t }
     LaunchedEffect(toast) { if (toast != null) { delay(2200); toast = null } }
 
-    fun closeAll() { sheetKey = null; folderId = null; options = false; pickFor = null }
+    // Phase 2 state
+    var rulePkg by remember { mutableStateOf<String?>(null) }
+    var ruleBack by remember { mutableStateOf(Route.Intentions) }
+    var schedDraft by remember { mutableStateOf<Schedule?>(null) }
+    var newBlock by remember { mutableStateOf<Set<String>?>(null) }
+    var picker by remember { mutableStateOf<Pick?>(null) }
+    var partnerSheet by remember { mutableStateOf(false) }
+    var lockSheet by remember { mutableStateOf(false) }
+    var lockBusy by remember { mutableStateOf(false) }
+    var focusMinutes by remember { mutableIntStateOf(50) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+
+    fun closeAll() { sheetKey = null; folderId = null; options = false; pickFor = null; newBlock = null; picker = null; partnerSheet = false; lockSheet = false }
+    val dr by deepRule.collectAsState()
+    LaunchedEffect(dr) { dr?.let { closeAll(); rulePkg = it; ruleBack = Route.Home; route = Route.Rule; deepRule.value = null } }
     val hp by homePressed.collectAsState()
     LaunchedEffect(hp) { if (hp > 0 && st.onboarded) { closeAll(); kb?.hide(); query = ""; route = Route.Home } }
 
@@ -144,6 +180,8 @@ private fun Root(homePressed: MutableStateFlow<Int>) {
     LaunchedEffect(Unit) { a.refreshWeek() }
 
     val byKey = remember(apps) { apps.associateBy { it.key } }
+    val byPkg = remember(apps) { apps.associateBy { it.pkg } }
+    fun pkgLabel(p: String) = byPkg[p]?.let { st.renamed[it.key] ?: it.label } ?: Guard.label(ctx, p)
     fun label(ai: AppInfo) = st.renamed[ai.key] ?: ai.label
     fun launch(ai: AppInfo) { Apps.launch(ctx, ai) }
 
@@ -251,10 +289,24 @@ private fun Root(homePressed: MutableStateFlow<Int>) {
                         Route.Ready -> {
                             val isHome = remember(resumeTick) { Perms.isHome(ctx) }
                             ReadyScreen(st.home.size, st.distractions.size, isHome, onToggleHome = { requestHome() }, onGo = {
-                                a.store.update { it.copy(onboarded = true) }; a.refreshLive(); route = Route.Home
+                                a.store.update { it.copy(onboarded = true) }; if ("pause" in st.pauseChip) a.store.seedRules(); a.refreshLive(); route = Route.Home
                             })
                         }
-                        Route.Home -> HomeScreen(
+                        Route.Home -> if (st.focus != null) {
+                            val f = st.focus!!
+                            var t by remember { mutableStateOf(System.currentTimeMillis()) }
+                            LaunchedEffect(f) { while (true) { t = System.currentTimeMillis(); if (t >= f.end) { a.store.endFocus(); break }; delay(1000) } }
+                            FocusScreen(f.label, f.end - t, f.end - f.start, (apps.map { it.pkg }.toSet() - f.allowed).size,
+                                listOf(FocusApp(I.phone, "Phone"), FocusApp(I.msg, "Messages"), FocusApp(I.pin, "Maps")),
+                                onApp = { i ->
+                                    when (i) {
+                                        0 -> Apps.dialer(ctx)
+                                        1 -> Apps.safeStart(ctx, Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_MESSAGING))
+                                        else -> Apps.safeStart(ctx, Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_MAPS))
+                                    }
+                                },
+                                onEnd = { a.store.endFocus(); say("Focus ended early") })
+                        } else HomeScreen(
                             homeState(st, byKey, now, battery, next, todayUsage.sumOf { it.ms }, ctx),
                             HomeActions(
                                 onClock = { Apps.safeStart(ctx, Intent(AlarmClock.ACTION_SHOW_ALARMS)) },
@@ -350,6 +402,66 @@ private fun Root(homePressed: MutableStateFlow<Int>) {
                                 autoFocus = st.todos.isEmpty(),
                             )
                         }
+                        Route.Intentions -> {
+                            BackHandler { route = Route.Home }
+                            val stats = with(Store.Companion) { st.stats.rolled() }
+                            IntentionsScreen(
+                                stats.skipped, stats.wonBackMs,
+                                st.rules.values.map { r -> RuleRow(r.pkg, pkgLabel(r.pkg), ruleSummary(r), todayUsage.firstOrNull { it.pkg == r.pkg }?.ms ?: 0) }
+                                    .sortedByDescending { it.todayMs },
+                                onBack = { route = Route.Home }, onAdd = { picker = Pick.Rule },
+                                onRule = { rulePkg = it; ruleBack = Route.Intentions; route = Route.Rule },
+                            )
+                        }
+                        Route.Rule -> {
+                            val p = rulePkg
+                            BackHandler { route = ruleBack }
+                            if (p == null) LaunchedEffect(Unit) { route = Route.Intentions } else RuleScreen(
+                                pkgLabel(p), st.rules[p] ?: Rule(p), p in st.rules,
+                                onBack = { route = ruleBack },
+                                onSave = { r -> a.store.setRule(r); say("Saved"); route = ruleBack },
+                                onRemove = { a.store.removeRule(p); say("${pkgLabel(p)} opens freely again"); route = ruleBack },
+                            )
+                        }
+                        Route.Blocks -> {
+                            BackHandler { route = Route.Home }
+                            val n = System.currentTimeMillis()
+                            BlocksScreen(
+                                focusMinutes, { focusMinutes = it },
+                                onStartFocus = { a.store.startFocus(focusMinutes, Defaults.focusApps(ctx).toSet(), "Focus"); route = Route.Home },
+                                focusLine = "Only Phone, Messages and Maps stay open.",
+                                active = st.blocks.filter { it.until > n }.map { b -> activeBlock(b, n) { pkgLabel(it) } },
+                                schedules = st.schedules.map { s -> ScheduleRow(s.id, s.name, scheduleLine(s), s.on && s.pkgs.isNotEmpty(), scheduleIcon(s.id)) },
+                                partner = st.partner?.name,
+                                onBack = { route = Route.Home }, onAdd = { newBlock = emptySet() },
+                                onSchedule = { id -> schedDraft = st.schedules.firstOrNull { it.id == id }; route = Route.Schedule },
+                                onToggleSchedule = { id, on ->
+                                    val s = st.schedules.first { it.id == id }
+                                    if (on && s.pkgs.isEmpty()) { schedDraft = s.copy(on = true); route = Route.Schedule; say("Pick the apps it rests first") }
+                                    else a.store.setSchedule(s.copy(on = on))
+                                },
+                                onBlock = { id ->
+                                    val b = st.blocks.firstOrNull { it.id == id }
+                                    if (b?.unlock == Unlock.Easy) { a.store.endBlock(id); say("Block ended") }
+                                    else say("Open the app to unlock it early")
+                                },
+                                onPartner = { partnerSheet = true },
+                            )
+                        }
+                        Route.Schedule -> {
+                            BackHandler { route = Route.Blocks }
+                            val d = schedDraft
+                            if (d == null) LaunchedEffect(Unit) { route = Route.Blocks } else ScheduleScreen(
+                                d, appsLine(d.pkgs.map { pkgLabel(it) }),
+                                onBack = { route = Route.Blocks },
+                                onSave = { s -> a.store.setSchedule(s.copy(on = s.on || s.pkgs.isNotEmpty())); say("Saved"); route = Route.Blocks },
+                                onPickTime = { min, set ->
+                                    TimePickerDialog(ctx, android.R.style.Theme_DeviceDefault_Dialog_Alert, { _, h, m -> set(h * 60 + m) },
+                                        min / 60, min % 60, DateFormat.is24HourFormat(ctx)).show()
+                                },
+                                onApps = { cur -> schedDraft = cur; picker = Pick.Schedule },
+                            )
+                        }
                     }
                 }
 
@@ -364,6 +476,8 @@ private fun Root(homePressed: MutableStateFlow<Int>) {
                             if (!Usage.granted(ctx)) "Usage access is off"
                             else if (usage == null) "Not opened today" else "${Usage.fmt(usage.ms)} today · opened ${usage.opens} ${if (usage.opens == 1) "time" else "times"}",
                             it.key in st.home, inFolder,
+                            st.rules[it.pkg]?.let(::ruleSummary),
+                            st.blocks.firstOrNull { b -> b.active(System.currentTimeMillis()) && it.pkg in b.pkgs }?.let { "Blocked now" },
                         )
                     },
                     st.folders.map { it.name }, onDismiss = { sheetKey = null },
@@ -378,8 +492,8 @@ private fun Root(homePressed: MutableStateFlow<Int>) {
                                 if (k !in st.home && st.home.size >= 7) say("Home holds 7. Remove one first.") else a.store.toggleHome(k)
                             }
                         },
-                        onIntention = { say("Intention rules arrive in the next update") },
-                        onBlock = { say("Blocking arrives in the next update") },
+                        onIntention = { sheetApp?.let { rulePkg = it.pkg; ruleBack = route; route = Route.Rule }; sheetKey = null },
+                        onBlock = { sheetApp?.let { newBlock = setOf(it.pkg) }; sheetKey = null },
                         onGrayscale = { say("Per-app grayscale arrives in a later update") },
                         onUninstall = { sheetApp?.let { Apps.uninstall(ctx, it.pkg) }; sheetKey = null },
                     ),
@@ -408,7 +522,69 @@ private fun Root(homePressed: MutableStateFlow<Int>) {
                     onSetHome = { options = false; requestHome() },
                     onPermissions = { options = false; route = Route.Permissions },
                     version = BuildConfigLite.version(ctx),
+                    onIntentions = { options = false; route = Route.Intentions },
+                    onBlocks = { options = false; route = Route.Blocks },
+                    onLockScreen = { options = false; lockSheet = true },
                 )
+
+                // ---- Phase 2 sheets
+                val durations = remember(newBlock) { blockDurations() }
+                NewBlockSheet(
+                    newBlock != null && picker == null, (newBlock ?: emptySet()).map { it to pkgLabel(it) }, durations,
+                    onRemoveApp = { p -> newBlock = newBlock?.minus(p) }, onAddApps = { picker = Pick.Block },
+                    onBlock = { d, u ->
+                        val pk = newBlock ?: emptySet()
+                        val days = (d.until - System.currentTimeMillis()) / 86_400_000L
+                        a.store.addBlock(Block(name = if (days >= 6) "detox" else "", pkgs = pk, until = d.until, unlock = u))
+                        say("Blocked ${d.button}"); newBlock = null
+                    },
+                    onDismiss = { newBlock = null },
+                )
+                val pickList = remember(apps) {
+                    apps.distinctBy { it.pkg }.filter { !Guard.exempt(ctx, it.pkg) }.map { DrawerApp(it.pkg, st.renamed[it.key] ?: it.label) }.sortedBy { it.label.lowercase() }
+                }
+                PickAppsSheet(
+                    picker != null,
+                    when (picker) { Pick.Rule -> "Add an intention"; Pick.Block -> "Apps to block"; else -> "Apps it rests" },
+                    if (picker == Pick.Rule) pickList.filter { it.key !in st.rules } else pickList,
+                    when (picker) { Pick.Block -> newBlock ?: emptySet(); Pick.Schedule -> schedDraft?.pkgs ?: emptySet(); else -> emptySet() },
+                    onToggle = { p ->
+                        when (picker) {
+                            Pick.Rule -> { picker = null; rulePkg = p; ruleBack = Route.Intentions; route = Route.Rule }
+                            Pick.Block -> newBlock = (newBlock ?: emptySet()).let { if (p in it) it - p else it + p }
+                            Pick.Schedule -> schedDraft = schedDraft?.let { s -> s.copy(pkgs = if (p in s.pkgs) s.pkgs - p else s.pkgs + p) }
+                            null -> {}
+                        }
+                    },
+                    onDismiss = { picker = null },
+                )
+                var codeTick by remember { mutableStateOf(0L) }
+                LaunchedEffect(partnerSheet) { while (partnerSheet) { codeTick = System.currentTimeMillis(); delay(1000) } }
+                PartnerSheet(
+                    partnerSheet, st.partner?.name, st.partner?.secret?.let { FriendCode.pretty(it) },
+                    st.holding.map { it.name to FriendCode.code(it.secret, codeTick.coerceAtLeast(1)) },
+                    (FriendCode.msLeft(codeTick.coerceAtLeast(1)) / 1000).let { "${it / 60}:${(it % 60).toString().padStart(2, '0')}" },
+                    onCreate = { n -> a.store.update { it.copy(partner = Partner(n, FriendCode.newSecret())) } },
+                    onRemove = { a.store.update { it.copy(partner = null) } },
+                    onShare = {
+                        st.partner?.let { p ->
+                            Apps.safeStart(ctx, Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,
+                                "Will you hold my Seraphic unlock codes? In Seraphic: Blocks → Accountability → Hold a code. Key: ${FriendCode.pretty(p.secret)}").let { Intent.createChooser(it, "Send key") })
+                        }
+                    },
+                    onHold = { n, k -> a.store.update { it.copy(holding = it.holding.filterNot { h -> h.name == n } + Holding(n, k.filter { c -> c.isLetterOrDigit() })) } },
+                    onDropHolding = { n -> a.store.update { it.copy(holding = it.holding.filterNot { h -> h.name == n }) } },
+                    onDismiss = { partnerSheet = false },
+                )
+                val walls = remember(lockSheet) { if (lockSheet) LockWalls.thumbs(ctx) else emptyList() }
+                LockWallSheet(lockSheet, walls, st.lockWall, lockBusy, onPick = { i ->
+                    lockBusy = true
+                    scope.launch {
+                        val ok = LockWalls.apply(ctx, i)
+                        lockBusy = false
+                        if (ok) { a.store.update { it.copy(lockWall = i) }; say("${LockWalls.names[i]} is on your lock screen") } else say("This phone didn't accept a lock screen wallpaper")
+                    }
+                }, onDismiss = { lockSheet = false })
                 Toast(if (toast != null) toastText else null)
             }
         }
@@ -420,7 +596,7 @@ private fun timeLabel(ctx: android.content.Context, t: Long): String =
     else SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(t)).lowercase(Locale.getDefault()).replace(":00", "")
 
 private fun homeState(
-    st: Settings, byKey: Map<String, AppInfo>, now: Long, battery: Int, next: app.seraphic.sys.NextEvent?, screenMs: Long,
+    st: Settings, byKey: Map<String, AppInfo>, now: Long, battery: Int, next: NextEvent?, screenMs: Long,
     ctx: android.content.Context,
 ): HomeState {
     val is24 = DateFormat.is24HourFormat(ctx)
@@ -461,13 +637,20 @@ object Defaults {
         return wanted.mapNotNull { p -> apps.firstOrNull { it.pkg == p }?.key }
     }
 
+    /** Phone, Messages and Maps: the apps a focus session leaves open. */
+    fun focusApps(ctx: android.content.Context): List<String> = listOfNotNull(
+        pkgFor(ctx, Intent(Intent.ACTION_DIAL)),
+        pkgFor(ctx, Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:"))),
+        pkgFor(ctx, Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=cafe"))),
+    )
+
     private val usual = listOf(
         "com.instagram.android", "com.google.android.youtube", "com.twitter.android", "com.reddit.frontpage",
         "com.netflix.mediaclient", "com.snapchat.android", "com.facebook.katana", "com.zhiliaoapp.musically",
         "com.ss.android.ugc.trill", "in.mohalla.video", "com.linkedin.android", "com.pinterest",
     )
 
-    fun distractions(ctx: android.content.Context, apps: List<AppInfo>, week: app.seraphic.sys.WeekUsage?, home: List<String>): List<Distraction> {
+    fun distractions(ctx: android.content.Context, apps: List<AppInfo>, week: WeekUsage?, home: List<String>): List<Distraction> {
         val homePkgs = home.mapNotNull { k -> apps.firstOrNull { it.key == k }?.pkg }.toSet()
         val launchable = apps.associateBy { it.pkg }
         val fromUsage = week?.perApp.orEmpty()
@@ -478,4 +661,70 @@ object Defaults {
         val ranked = (fromUsage.filter { it.pkg in usual } + fromUsage.filter { it.pkg !in usual } + known)
         return ranked.distinctBy { it.pkg }.take(6)
     }
+}
+
+enum class Pick { Rule, Block, Schedule }
+
+private fun clockLabel(t: Long): String = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(t)).lowercase(Locale.getDefault())
+
+private fun hm(min: Int): String {
+    val h = min / 60; val m = min % 60
+    val hh = if (h % 12 == 0) 12 else h % 12
+    return "$hh:${m.toString().padStart(2, '0')}"
+}
+
+fun scheduleLine(s: Schedule): String {
+    val days = when (s.days and 0b1111111) {
+        0b1111111 -> "Every day"; 0b0011111 -> "Mon–Fri"; 0b0111111 -> "Mon–Sat"; 0b1100000 -> "Weekends"
+        else -> listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun").filterIndexed { i, _ -> s.days and (1 shl i) != 0 }.joinToString(", ").ifEmpty { "No days" }
+    }
+    val fromAm = s.from < 720; val toAm = s.to < 720
+    val time = if (fromAm == toAm) "${hm(s.from)} – ${hm(s.to)} ${if (toAm) "am" else "pm"}"
+    else "${hm(s.from)} ${if (fromAm) "am" else "pm"} – ${hm(s.to)} ${if (toAm) "am" else "pm"}"
+    val apps = if (s.pkgs.isEmpty()) "no apps yet" else "${s.pkgs.size} ${if (s.pkgs.size == 1) "app" else "apps"}"
+    return "$days · $time · $apps"
+}
+
+fun scheduleIcon(id: String) = when (id) { "wind" -> I.moon; "morn" -> I.leaf; "study" -> I.book; else -> I.clock }
+
+fun appsLine(labels: List<String>): String = when {
+    labels.isEmpty() -> "None yet"
+    labels.size <= 4 -> labels.joinToString(", ")
+    else -> labels.take(4).joinToString(", ") + " +${labels.size - 4}"
+}
+
+fun activeBlock(b: Block, now: Long, label: (String) -> String): ActiveBlock {
+    val names = b.pkgs.map(label).sorted()
+    val who = if (names.size <= 2) names.joinToString(", ") else "${names.take(2).joinToString(", ")} +${names.size - 2}"
+    val totalDays = ((b.until - b.start) / 86_400_000L).toInt()
+    val mode = b.unlock.name.lowercase().let { if (it == "locked") "strict" else it }
+    val leftMs = b.until - now
+    val left = when {
+        leftMs >= 2 * 86_400_000L -> "${leftMs / 86_400_000L}d left"
+        leftMs >= 3_600_000L -> "${leftMs / 3_600_000L}h ${leftMs / 60_000 % 60}m left"
+        else -> "${(leftMs / 60_000).coerceAtLeast(1)}m left"
+    }
+    return if (totalDays >= 2) {
+        val day = ((now - b.start) / 86_400_000L + 1).toInt()
+        ActiveBlock(b.id, "$who · $totalDays-day ${b.name.ifBlank { "block" }}", "Day $day of $totalDays · $mode", left)
+    } else ActiveBlock(b.id, who, "Until ${clockLabel(b.until)} · $mode", left)
+}
+
+/** The design's durations, resolved to real end times now. */
+fun blockDurations(now: Long = System.currentTimeMillis()): List<Duration> {
+    val c = java.util.Calendar.getInstance().apply { timeInMillis = now }
+    val h = c.get(java.util.Calendar.HOUR_OF_DAY)
+    fun at(dayOffset: Int, hour: Int) = java.util.Calendar.getInstance().apply {
+        timeInMillis = now; add(java.util.Calendar.DAY_OF_YEAR, dayOffset)
+        set(java.util.Calendar.HOUR_OF_DAY, hour); set(java.util.Calendar.MINUTE, 0); set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
+    }.timeInMillis
+    val evening = if (h < 17) Duration("Until 6 pm", "until 6 pm", at(0, 18)) else Duration("Until midnight", "until midnight", at(1, 0))
+    return listOf(
+        Duration("1h", "for 1 hour", now + 3_600_000L),
+        Duration("2h", "for 2 hours", now + 7_200_000L),
+        evening,
+        Duration("Tomorrow", "through tomorrow", at(2, 0)),
+        Duration("7 days", "for 7 days", now + 7 * 86_400_000L),
+        Duration("30 days", "for 30 days", now + 30 * 86_400_000L),
+    )
 }

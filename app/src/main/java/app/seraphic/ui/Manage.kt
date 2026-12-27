@@ -459,29 +459,3 @@ fun BoxScope.PartnerSheet(
         }
     }
 }
-
-// ---------------------------------------------------------------- Lock screen wallpapers
-data class Wall(val name: String, val thumb: ImageBitmap?)
-
-@Composable
-fun BoxScope.LockWallSheet(visible: Boolean, walls: List<Wall>, current: Int, busy: Boolean, onPick: (Int) -> Unit, onDismiss: () -> Unit) {
-    val c = S
-    Sheet(visible, onDismiss) {
-        Txt("Lock screen", T.h2)
-        Txt("Three quiet wallpapers made for Seraphic. Tap one to set it on your lock screen.", T.p, Modifier.padding(top = 8.dp), color = c.muted)
-        Row(Modifier.fillMaxWidth().padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            walls.forEachIndexed { i, w ->
-                val on = i == current
-                val shape = RoundedCornerShape(18.dp)
-                Column(Modifier.weight(1f).tap(enabled = !busy, scaleTo = 0.96f) { onPick(i) }, horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(Modifier.fillMaxWidth().height(220.dp).clip(shape).background(c.s2).border(if (on) 2.dp else 1.dp, if (on) c.halo else c.line, shape)) {
-                        w.thumb?.let { androidx.compose.foundation.Image(it, w.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
-                        if (on) Box(Modifier.align(Alignment.TopEnd).padding(8.dp)) { Check(true, size = 22.dp, mark = 13.dp) }
-                    }
-                    Txt(w.name, T.small, Modifier.padding(top = 8.dp), color = if (on) c.text else c.muted, align = TextAlign.Center)
-                }
-            }
-        }
-        Txt(if (busy) "Setting…" else "Your home screen stays Seraphic's plain dark.", T.xs, Modifier.fillMaxWidth().padding(top = 14.dp), color = c.faint, align = TextAlign.Center)
-    }
-}

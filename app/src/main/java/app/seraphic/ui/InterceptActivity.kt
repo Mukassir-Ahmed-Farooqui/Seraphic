@@ -181,7 +181,7 @@ private fun InterceptActivity.Intercept(mode: Mode, pkg: String) {
                                 }
                                 finish()
                             },
-                            onRules = { startActivity(MainActivity.ruleIntent(this@Intercept, pkg)); finish() },
+                            onRules = { startActivity(Intent(this@Intercept, MainActivity::class.java).putExtra("rule", pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); finish() },
                         )
                     }
                     Stage.Blocked -> {

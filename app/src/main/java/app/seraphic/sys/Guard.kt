@@ -151,6 +151,6 @@ object FriendCode {
         val clean = s.uppercase().filter { it in ALPHA }
         val out = java.io.ByteArrayOutputStream(); var buf = 0; var bits = 0
         for (ch in clean) { buf = (buf shl 5) or ALPHA.indexOf(ch); bits += 5; if (bits >= 8) { out.write((buf shr (bits - 8)) and 0xFF); bits -= 8 } }
-        return out.toByteArray().ifEmpty { byteArrayOf(0) }
+        return out.toByteArray().let { if (it.isEmpty()) byteArrayOf(0) else it }
     }
 }

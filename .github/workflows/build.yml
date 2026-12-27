@@ -12,6 +12,8 @@ jobs:
         with: { distribution: temurin, java-version: '17' }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.11.1' }
+      - name: Engine tests
+        run: gradle :app:testDebugUnitTest --tests 'app.seraphic.EngineTest' --stacktrace
       - name: Screens (Roborazzi)
         run: gradle :app:recordRoborazziDebug --stacktrace
         continue-on-error: true
@@ -20,6 +22,9 @@ jobs:
         with: { name: screens, path: app/build/outputs/roborazzi, if-no-files-found: ignore }
       - name: Release APK
         run: gradle :app:assembleRelease --stacktrace
-      - run: cp app/build/outputs/apk/release/app-release.apk Seraphic-phase1.apk
+      - run: cp app/build/outputs/apk/release/app-release.apk Seraphic-phase2.apk
       - uses: actions/upload-artifact@v4
-        with: { name: Seraphic-apk, path: Seraphic-phase1.apk }
+        with: { name: Seraphic-apk, path: Seraphic-phase2.apk }
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with: { name: test-reports, path: app/build/reports/tests, if-no-files-found: ignore }

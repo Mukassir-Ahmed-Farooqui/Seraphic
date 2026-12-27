@@ -1,0 +1,143 @@
+package app.seraphic
+
+import app.seraphic.data.Block
+import app.seraphic.data.Focus
+import app.seraphic.data.Rule
+import app.seraphic.data.RulesJson
+import app.seraphic.data.Schedule
+import app.seraphic.data.Settings
+import app.seraphic.data.Store
+import app.seraphic.data.TimeUp
+import app.seraphic.data.Unlock
+import app.seraphic.sys.FriendCode
+import app.seraphic.sys.Guard
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.util.TimeZone
+
+/** JVM checks (Robolectric only for org.json) for the Phase 2 engine: friend codes, schedules, persistence, labels. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = android.app.Application::class)
+class EngineTest {
+    private lateinit var tz: TimeZone
+
+    @Before fun utc() { tz = TimeZone.getDefault(); TimeZone.setDefault(TimeZone.getTimeZone("UTC")) }
+    @After fun restore() { TimeZone.setDefault(tz) }
+
+    // Reference values computed independently with Python's hmac over the same 10-minute step.
+    private val secret = "JBSWY3DPEHPK3PXP"
+    private val t = 1_700_000_000_000L
+
+    @Test fun friendCodeMatchesReference() {
+        assertEquals("958532", FriendCode.code(secret, t))
+        assertEquals("269553", FriendCode.code(secret, t, -1))
+    }
+
+    @Test fun friendCodeAcceptsPreviousWindowOnly() {
+        assertTrue(FriendCode.check(secret, "958532", t))
+        assertTrue(FriendCode.check(secret, "269553", t))
+        assertFalse(FriendCode.check(secret, "958532", t + 2 * 600_000L))
+        assertFalse(FriendCode.check(secret, "12345", t))
+    }
+
+    @Test fun friendCodeIsSpentAfterOneUse() {
+        Guard.spentCodes.clear()
+        assertTrue(FriendCode.redeem(secret, "958532", t))
+        assertFalse(FriendCode.redeem(secret, "958532", t))
+    }
+
+    @Test fun friendCodeIgnoresSpacingAndCase() {
+        assertEquals(FriendCode.code(secret, t), FriendCode.code("jbsw y3dp ehpk 3pxp", t))
+    }
+
+    @Test fun newSecretsAreBase32() {
+        val s = FriendCode.newSecret()
+        assertEquals(16, s.length)
+        assertTrue(s.all { it in "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567" })
+    }
+
+    private val mon2300 = 1_798_498_800_000L   // Monday 28 Dec 2026, 23:00 UTC
+    private val sun2300 = 1_798_412_400_000L   // Sunday 27 Dec 2026, 23:00 UTC
+    private val tue0600 = 1_798_524_000_000L   // Tuesday 29 Dec 2026, 06:00 UTC
+    private val sat0600 = 1_798_264_800_000L   // Saturday 26 Dec 2026, 06:00 UTC
+
+    @Test fun overnightScheduleWrapsPastMidnight() {
+        val wind = Schedule("w", "Wind down", 22 * 60 + 30, 7 * 60, pkgs = setOf("x"))
+        assertTrue(wind.active(mon2300))
+        assertTrue(wind.active(tue0600))
+        assertFalse(wind.active(tue0600 + 2 * 3_600_000L))
+    }
+
+    @Test fun weekdayScheduleSkipsWeekend() {
+        val nights = Schedule("n", "Weeknights", 22 * 60, 7 * 60, days = 0b0011111, pkgs = setOf("x"))
+        assertTrue(nights.active(mon2300))
+        assertFalse(nights.active(sun2300))
+        // Saturday 6 am belongs to Friday night, which is a weekday.
+        assertTrue(nights.active(sat0600))
+    }
+
+    @Test fun scheduleWithoutAppsOrOffNeverHolds() {
+        assertFalse(Schedule("a", "A", 0, 1439).active(mon2300))
+        assertFalse(Schedule("b", "B", 0, 1439, pkgs = setOf("x"), on = false).active(mon2300))
+    }
+
+    @Test fun blockAndFocusWindows() {
+        val b = Block(pkgs = setOf("x"), start = 1000, until = 2000)
+        assertTrue(b.active(1500)); assertFalse(b.active(2000)); assertFalse(b.active(999))
+        val f = Focus(1000, 2000)
+        assertTrue(f.active(1999)); assertFalse(f.active(2001))
+    }
+
+    @Test fun settingsSurviveARoundTrip() {
+        val s = Settings(
+            rules = mapOf("com.instagram.android" to Rule("com.instagram.android", pauseSec = 15, note = "Guitar?", timeUp = TimeUp.Close, dailyMin = 45)),
+            blocks = listOf(Block("b1", "detox", setOf("com.reddit.frontpage"), 10, 20, Unlock.Locked)),
+            schedules = listOf(Schedule("s1", "Study", 960, 1140, 0b0111111, setOf("a", "b"), unlock = Unlock.Easy)),
+            focus = Focus(1, 2, "Study", setOf("dialer")),
+            lockWall = 2,
+        )
+        val back = Store.decode(Store.encode(s))
+        assertEquals(s.rules, back.rules)
+        assertEquals(s.blocks, back.blocks)
+        assertEquals(s.schedules, back.schedules)
+        assertEquals(s.focus, back.focus)
+        assertEquals(2, back.lockWall)
+    }
+
+    @Test fun olderDataGetsDefaultSchedules() {
+        val back = Store.decode("""{"theme":"Dark","home":[]}""")
+        assertEquals(listOf("wind", "morn", "study"), back.schedules.map { it.id })
+        assertTrue(back.schedules.none { it.on })
+        assertNull(back.focus)
+    }
+
+    @Test fun ruleJsonDefaultsAreForgiving() {
+        val r = RulesJson.rule(org.json.JSONObject("""{"pkg":"p"}"""))
+        assertEquals(Rule("p"), r)
+    }
+
+    @Test fun scheduleLinesReadLikeTheDesign() {
+        assertEquals("Every day · 10:30 pm – 7:00 am · 8 apps",
+            scheduleLine(Schedule("w", "Wind down", 22 * 60 + 30, 7 * 60, pkgs = (1..8).map { "$it" }.toSet())))
+        assertEquals("Mon–Fri · 7:00 – 8:30 am · 12 apps",
+            scheduleLine(Schedule("m", "Slow mornings", 7 * 60, 8 * 60 + 30, 0b0011111, (1..12).map { "$it" }.toSet())))
+        assertEquals("Mon–Sat · 4:00 – 7:00 pm · no apps yet", scheduleLine(Schedule("s", "Study", 16 * 60, 19 * 60, 0b0111111)))
+    }
+
+    @Test fun durationsEndInTheFuture() {
+        val now = mon2300
+        val d = blockDurations(now)
+        assertEquals(6, d.size)
+        assertTrue(d.all { it.until > now })
+        assertEquals("Until midnight", d[2].label)
+        assertEquals(now + 30 * 86_400_000L, d[5].until)
+    }
+}

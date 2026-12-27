@@ -168,6 +168,14 @@ private fun Root(homePressed: MutableStateFlow<Int>, deepRule: MutableStateFlow<
     var focusMinutes by remember { mutableIntStateOf(50) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
 
+    fun openShortcut(key: String) {
+        when (key) {
+            "seraphic:intentions" -> route = Route.Intentions
+            "seraphic:blocks" -> route = Route.Blocks
+            "seraphic:lock" -> { route = Route.Home; lockSheet = true }
+            else -> { route = Route.Home; options = true }
+        }
+    }
     fun closeAll() { sheetKey = null; folderId = null; options = false; pickFor = null; newBlock = null; picker = null; partnerSheet = false; lockSheet = false }
     val dr by deepRule.collectAsState()
     LaunchedEffect(dr) { dr?.let { closeAll(); rulePkg = it; ruleBack = Route.Home; route = Route.Rule; deepRule.value = null } }
@@ -289,7 +297,7 @@ private fun Root(homePressed: MutableStateFlow<Int>, deepRule: MutableStateFlow<
                         Route.Ready -> {
                             val isHome = remember(resumeTick) { Perms.isHome(ctx) }
                             ReadyScreen(st.home.size, st.distractions.size, isHome, onToggleHome = { requestHome() }, onGo = {
-                                a.store.update { it.copy(onboarded = true) }; if ("pause" in st.pauseChip) a.store.seedRules(); a.refreshLive(); route = Route.Home
+                                a.store.update { it.copy(onboarded = true) }; if ("pause" in st.pauseChip) a.store.seedRules(); a.refreshLive(); route = Route.Home; say("Hold anywhere on home for Seraphic settings")
                             })
                         }
                         Route.Home -> if (st.focus != null) {
@@ -340,7 +348,7 @@ private fun Root(homePressed: MutableStateFlow<Int>, deepRule: MutableStateFlow<
                             }
                             val f = drawerFilter.coerceIn(0, filters.lastIndex)
                             val list: List<DrawerApp> = when {
-                                f == 0 -> (visible.map { DrawerApp(it.key, label(it)) } +
+                                f == 0 -> (visible.map { DrawerApp(it.key, label(it)) } + Shortcuts.all.take(1) +
                                     st.folders.map { DrawerApp("folder:${it.id}", it.name, it.apps.count { k -> byKey.containsKey(k) }) })
                                     .sortedBy { it.label.lowercase(Locale.getDefault()) }
                                 f <= st.folders.size -> st.folders[f - 1].apps.mapNotNull { byKey[it] }.map { DrawerApp(it.key, label(it)) }
@@ -349,9 +357,10 @@ private fun Root(homePressed: MutableStateFlow<Int>, deepRule: MutableStateFlow<
                             DrawerScreen(
                                 list, filters, f, { drawerFilter = it },
                                 onSearch = { query = ""; route = Route.Search },
-                                onApp = { d -> if (d.key.startsWith("folder:")) folderId = d.key.removePrefix("folder:") else byKey[d.key]?.let(::launch) },
+                                onApp = { d -> if (d.key.startsWith("seraphic:")) openShortcut(d.key) else if (d.key.startsWith("folder:")) folderId = d.key.removePrefix("folder:") else byKey[d.key]?.let(::launch) },
                                 onAppLong = { d ->
                                     when {
+                                        d.key.startsWith("seraphic:") -> openShortcut(d.key)
                                         d.key.startsWith("folder:") -> folderId = d.key.removePrefix("folder:")
                                         d.key in st.hidden -> { a.store.setHidden(d.key, false); say("${d.label} is back in your list") }
                                         else -> sheetKey = d.key
@@ -368,7 +377,7 @@ private fun Root(homePressed: MutableStateFlow<Int>, deepRule: MutableStateFlow<
                                     .map { it to label(it) }
                                     .filter { (_, l) -> l.contains(q, true) || l.split(' ').any { w -> w.startsWith(q, true) } }
                                     .sortedWith(compareBy({ if (it.second.startsWith(q, true)) 0 else 1 }, { it.second.length }))
-                                    .map { (ai, l) -> DrawerApp(ai.key, l) }
+                                    .map { (ai, l) -> DrawerApp(ai.key, l) } + Shortcuts.match(q)
                             }
                             val contactsOk = remember(resumeTick) { Perms.contacts(ctx) }
                             var contacts by remember { mutableStateOf(emptyList<SearchContact>()) }
@@ -377,7 +386,7 @@ private fun Root(homePressed: MutableStateFlow<Int>, deepRule: MutableStateFlow<
                             }
                             SearchScreen(
                                 query, { query = it }, results, contacts, contactsOk,
-                                onApp = { d -> kb?.hide(); byKey[d.key]?.let(::launch); query = ""; route = Route.Home },
+                                onApp = { d -> kb?.hide(); query = ""; if (d.key.startsWith("seraphic:")) openShortcut(d.key) else { byKey[d.key]?.let(::launch); route = Route.Home } },
                                 onCall = { Apps.call(ctx, it.number) }, onText = { Apps.sms(ctx, it.number) },
                                 onAllowContacts = { permLauncher.launch(Manifest.permission.READ_CONTACTS) },
                                 onAddToday = { a.store.addTodo(it); say("Added to Today"); query = "" },
@@ -610,6 +619,25 @@ private fun homeState(
         } else byKey[id]?.let { HomeItem(id, st.renamed[id] ?: it.label) }
     }
     return HomeState(time, date, sub, battery, st.todos, items, if (Usage.granted(ctx)) "${Usage.fmt(screenMs)} today" else "Screen time off")
+}
+
+/** Seraphic's own screens, findable from the app list and search like any app. */
+object Shortcuts {
+    val all = listOf(
+        DrawerApp("seraphic:options", "Seraphic"),
+        DrawerApp("seraphic:intentions", "Intentions"),
+        DrawerApp("seraphic:blocks", "Blocks & focus"),
+        DrawerApp("seraphic:lock", "Lock screen"),
+    )
+    private val words = mapOf(
+        "seraphic:options" to "seraphic settings options theme home permissions",
+        "seraphic:intentions" to "seraphic intentions pause rules budget limit sessions",
+        "seraphic:blocks" to "seraphic blocks block focus schedule detox strict partner",
+        "seraphic:lock" to "seraphic lock screen wallpaper eclipse seraph horizon",
+    )
+    fun match(q: String) = if (q.length < 2) emptyList() else all.filter { d ->
+        d.label.contains(q, true) || words.getValue(d.key).split(' ').any { it.startsWith(q, true) }
+    }
 }
 
 object BuildConfigLite {

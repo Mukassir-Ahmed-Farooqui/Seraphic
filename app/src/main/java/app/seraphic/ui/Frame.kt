@@ -66,8 +66,8 @@ fun BoxScope.Bottom(bottom: Dp = 36.dp, modifier: Modifier = Modifier, content: 
 }
 
 @Composable
-fun BoxScope.Glow(radius: Dp, cy: Float, alpha: Float) {
-    val halo = S.halo
+fun BoxScope.Glow(radius: Dp, cy: Float, alpha: Float, color: Color = Color.Unspecified) {
+    val halo = if (color == Color.Unspecified) S.halo else color
     val d = LocalDensity.current
     Box(
         Modifier.matchParentSize().background(object : androidx.compose.ui.graphics.ShaderBrush() {

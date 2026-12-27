@@ -6,6 +6,7 @@ object I {
     val search: ImageVector by lazy { strokeIcon("search", "M4.0,11.0a7.0,7.0 0 1,0 14.0,0a7.0,7.0 0 1,0 -14.0,0 M0 0 m20 20-3.5-3.5") }
     val phone: ImageVector by lazy { strokeIcon("phone", "M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2") }
     val camera: ImageVector by lazy { strokeIcon("camera", "M4 8h3l2-3h6l2 3h3v11H4z M8.5,13.0a3.5,3.5 0 1,0 7.0,0a3.5,3.5 0 1,0 -7.0,0") }
+    val minus: ImageVector by lazy { strokeIcon("minus", "M5 12h14") }
     val plus: ImageVector by lazy { strokeIcon("plus", "M12 5v14M5 12h14") }
     val check: ImageVector by lazy { strokeIcon("check", "M0 0 m5 12.5 4.5 4.5L19 7.5") }
     val right: ImageVector by lazy { strokeIcon("right", "M0 0 m9 6 6 6-6 6") }

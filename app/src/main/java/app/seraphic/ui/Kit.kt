@@ -102,7 +102,8 @@ enum class BtnKind { Pri, Sec, Halo, Ghost }
 @Composable
 fun Btn(
     text: String, modifier: Modifier = Modifier, kind: BtnKind = BtnKind.Pri, height: Dp = 56.dp,
-    textColor: Color = Color.Unspecified, enabled: Boolean = true, onClick: () -> Unit = {},
+    textColor: Color = Color.Unspecified, enabled: Boolean = true, fontSize: Float = 16f, icon: ImageVector? = null,
+    onClick: () -> Unit = {},
 ) {
     val c = S
     val (bg, fg) = when (kind) {
@@ -121,7 +122,13 @@ fun Btn(
             .background(bg)
             .then(if (kind == BtnKind.Sec) Modifier.border(1.dp, c.line, shape) else Modifier),
         contentAlignment = Alignment.Center,
-    ) { Txt(text, T.ui(16f, FontWeight.Medium), color = if (textColor == Color.Unspecified) fg else textColor) }
+    ) {
+        val tc = if (textColor == Color.Unspecified) fg else textColor
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (icon != null) Ico(icon, size = 18.dp, tint = tc)
+            Txt(text, T.ui(fontSize, FontWeight.Medium), color = tc)
+        }
+    }
 }
 
 @Composable
@@ -157,7 +164,7 @@ fun Chip(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (icon != null) Ico(icon, size = 15.dp, tint = fg)
-        Txt(text, T.ui(fontSize), color = fg, maxLines = 1)
+        if (text.isNotEmpty()) Txt(text, T.ui(fontSize), color = fg, maxLines = 1)
     }
 }
 

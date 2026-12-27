@@ -91,7 +91,7 @@ fun BoxScope.FolderPanel(
 // ---------------------------------------------------------------- 15 App actions
 data class AppSheetData(
     val key: String, val pkg: String, val label: String, val usageLine: String,
-    val onHome: Boolean, val inFolder: String?,
+    val onHome: Boolean, val inFolder: String?, val intention: String? = null, val blocked: String? = null,
 )
 
 enum class SheetMode { Main, Rename, Folder }
@@ -126,12 +126,12 @@ fun BoxScope.AppSheet(data: AppSheetData?, folders: List<String>, onDismiss: () 
                     }
                     Li(onClick = a.onIntention) {
                         Ico(I.feather, size = 18.dp, tint = c.halo)
-                        LiText("Intention rule", "Off · add a pause and timer", Modifier.weight(1f))
+                        LiText("Intention rule", d.intention ?: "Off · add a pause and timer", Modifier.weight(1f))
                         Ico(I.right, size = 18.dp, tint = c.faint)
                     }
                     Li(onClick = a.onBlock) {
                         Ico(I.lock, size = 18.dp, tint = c.muted)
-                        LiText("Block for a while", "1h · 2h · until tomorrow · 30 days", Modifier.weight(1f))
+                        LiText("Block for a while", d.blocked ?: "1h · 2h · until tomorrow · 30 days", Modifier.weight(1f))
                         Ico(I.right, size = 18.dp, tint = c.faint)
                     }
                     Li(onClick = a.onGrayscale) {
@@ -210,6 +210,7 @@ private fun ActionCard(icon: ImageVector, label: String, modifier: Modifier = Mo
 fun BoxScope.HomeOptionsSheet(
     visible: Boolean, theme: Int, isHome: Boolean, onDismiss: () -> Unit, onTheme: (Int) -> Unit,
     onEditHome: () -> Unit, onSetHome: () -> Unit, onPermissions: () -> Unit, version: String,
+    onIntentions: () -> Unit = {}, onBlocks: () -> Unit = {}, onLockScreen: () -> Unit = {},
 ) {
     val c = S
     Sheet(visible, onDismiss) {
@@ -219,6 +220,15 @@ fun BoxScope.HomeOptionsSheet(
         Column(Modifier.padding(top = 12.dp)) {
             Li(onClick = onEditHome) {
                 Ico(I.edit, size = 18.dp, tint = c.muted); LiText("Edit home apps", "Pick up to 7 essentials", Modifier.weight(1f)); Ico(I.right, size = 18.dp, tint = c.faint)
+            }
+            Li(onClick = onIntentions) {
+                Ico(I.feather, size = 18.dp, tint = c.halo); LiText("Intentions", "Pauses, sessions and daily budgets", Modifier.weight(1f)); Ico(I.right, size = 18.dp, tint = c.faint)
+            }
+            Li(onClick = onBlocks) {
+                Ico(I.lock, size = 18.dp, tint = c.muted); LiText("Blocks & focus", "Block for a while, schedules, focus", Modifier.weight(1f)); Ico(I.right, size = 18.dp, tint = c.faint)
+            }
+            Li(onClick = onLockScreen) {
+                Ico(I.moon, size = 18.dp, tint = c.muted); LiText("Lock screen", "Eclipse, Seraph or Horizon", Modifier.weight(1f)); Ico(I.right, size = 18.dp, tint = c.faint)
             }
             Li(onClick = onSetHome) {
                 Ico(I.grid, size = 18.dp, tint = c.halo); LiText("Seraphic as home app", if (isHome) "On" else "Off · tap to switch", Modifier.weight(1f)); Toggle(isHome, onChange = { onSetHome() })

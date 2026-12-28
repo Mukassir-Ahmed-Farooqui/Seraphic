@@ -22,9 +22,9 @@ jobs:
         with: { name: screens, path: app/build/outputs/roborazzi, if-no-files-found: ignore }
       - name: Release APK
         run: gradle :app:assembleRelease --stacktrace
-      - run: cp app/build/outputs/apk/release/app-release.apk Seraphic-phase2.apk
+      - run: cp app/build/outputs/apk/release/app-release.apk Seraphic-phase3.apk
       - uses: actions/upload-artifact@v4
-        with: { name: Seraphic-apk, path: Seraphic-phase2.apk }
+        with: { name: Seraphic-apk, path: Seraphic-phase3.apk }
       - uses: actions/upload-artifact@v4
         if: failure()
         with: { name: test-reports, path: app/build/reports/tests, if-no-files-found: ignore }

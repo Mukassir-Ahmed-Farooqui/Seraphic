@@ -9,6 +9,9 @@ import app.seraphic.data.Settings
 import app.seraphic.data.Store
 import app.seraphic.data.TimeUp
 import app.seraphic.data.Unlock
+import app.seraphic.data.Rotation
+import app.seraphic.data.WallFreq
+import app.seraphic.data.WallTarget
 import app.seraphic.sys.FriendCode
 import app.seraphic.sys.Guard
 import org.junit.After
@@ -139,5 +142,36 @@ class EngineTest {
         assertTrue(d.all { it.until > now })
         assertEquals("Until midnight", d[2].label)
         assertEquals(now + 30 * 86_400_000L, d[5].until)
+    }
+
+    // ---------- Phase 3: wallpaper rotation ----------
+    @Test fun rotationWalksInOrderAndWraps() {
+        assertEquals(1, Rotation.next(0, 12, shuffle = false, pin = -1))
+        assertEquals(0, Rotation.next(11, 12, shuffle = false, pin = -1))
+        assertEquals(0, Rotation.next(-1, 12, shuffle = false, pin = -1))
+    }
+
+    @Test fun rotationShuffleNeverRepeatsAndPinWins() {
+        val rnd = kotlin.random.Random(7)
+        repeat(200) { assertTrue(Rotation.next(5, 12, shuffle = true, pin = -1, rnd = rnd).let { it != 5 && it in 0..11 }) }
+        assertEquals(3, Rotation.next(5, 12, shuffle = true, pin = 3))
+    }
+
+    @Test fun rotationWaitsForTheUsersFirstPickAndOncePerDay() {
+        val fresh = Settings()
+        assertFalse(Rotation.dailyDue(fresh, 20261228))          // never overwrite a photo they set themselves
+        val picked = fresh.copy(lockWall = 2, wallDay = 20261227)
+        assertTrue(Rotation.dailyDue(picked, 20261228))
+        assertFalse(Rotation.dailyDue(picked.copy(wallDay = 20261228), 20261228))
+        assertFalse(Rotation.everyLockDue(picked))
+        assertTrue(Rotation.everyLockDue(picked.copy(wallFreq = WallFreq.EveryLock)))
+        assertFalse(Rotation.dailyDue(picked.copy(wallFreq = WallFreq.Off), 20261228))
+    }
+
+    @Test fun wallpaperSettingsSurviveARestart() {
+        val s = Settings(lockWall = 9, wallFreq = WallFreq.EveryLock, wallTarget = WallTarget.Lock, wallPin = 9, wallShuffle = true, wallDay = 20261228)
+        val back = Store.decode(Store.encode(s))
+        assertEquals(listOf(9, 9, 20261228), listOf(back.lockWall, back.wallPin, back.wallDay))
+        assertEquals(WallFreq.EveryLock, back.wallFreq); assertEquals(WallTarget.Lock, back.wallTarget); assertTrue(back.wallShuffle)
     }
 }

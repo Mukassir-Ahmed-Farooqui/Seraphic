@@ -52,7 +52,13 @@ data class Settings(
     val partner: Partner? = null,
     val holding: List<Holding> = emptyList(),
     val stats: Stats = Stats(),
-    val lockWall: Int = -1,              // index of the bundled lock screen picked, -1 none
+    val lockWall: Int = -1,              // index of the wallpaper showing now, -1 none chosen yet
+    // Phase 3: rotating wallpaper collection
+    val wallFreq: WallFreq = WallFreq.Daily,
+    val wallTarget: WallTarget = WallTarget.Both,
+    val wallPin: Int = -1,               // pinned favourite, -1 none
+    val wallShuffle: Boolean = false,
+    val wallDay: Int = 0,                // yyyymmdd of the last rotation or pick
 )
 
 class Store(private val ctx: Context) {
@@ -198,6 +204,11 @@ class Store(private val ctx: Context) {
             put("holding", JSONArray(s.holding.map { JSONObject().put("name", it.name).put("secret", it.secret) }))
             put("stats", RulesJson.stats(s.stats))
             put("lockWall", s.lockWall)
+            put("wallFreq", s.wallFreq.name)
+            put("wallTarget", s.wallTarget.name)
+            put("wallPin", s.wallPin)
+            put("wallShuffle", s.wallShuffle)
+            put("wallDay", s.wallDay)
             put("todos", JSONArray(s.todos.map { JSONObject().put("id", it.id).put("text", it.text).put("done", it.done).put("note", it.note).put("doneAt", it.doneAt) }))
         }.toString()
 
@@ -231,6 +242,11 @@ class Store(private val ctx: Context) {
                 holding = o.optJSONArray("holding").objs().map { Holding(it.optString("name"), it.optString("secret")) },
                 stats = o.optJSONObject("stats")?.let { RulesJson.stats(it) } ?: Stats(),
                 lockWall = o.optInt("lockWall", -1),
+                wallFreq = runCatching { WallFreq.valueOf(o.optString("wallFreq")) }.getOrDefault(WallFreq.Daily),
+                wallTarget = runCatching { WallTarget.valueOf(o.optString("wallTarget")) }.getOrDefault(WallTarget.Both),
+                wallPin = o.optInt("wallPin", -1),
+                wallShuffle = o.optBoolean("wallShuffle", false),
+                wallDay = o.optInt("wallDay", 0),
                 todos = o.optJSONArray("todos")?.let { a -> (0 until a.length()).map { i -> a.getJSONObject(i).let { Todo(it.getString("id"), it.getString("text"), it.optBoolean("done"), it.optString("note"), it.optLong("doneAt")) } } } ?: emptyList(),
             )
         }.getOrDefault(Settings())

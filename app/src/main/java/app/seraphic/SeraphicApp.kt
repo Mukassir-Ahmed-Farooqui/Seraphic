@@ -13,6 +13,7 @@ import app.seraphic.sys.Battery
 import app.seraphic.sys.Cal
 import app.seraphic.sys.NextEvent
 import app.seraphic.sys.Usage
+import app.seraphic.sys.Wallpapers
 import app.seraphic.sys.WeekUsage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -44,6 +45,8 @@ class SeraphicApp : Application() {
             prefs.edit().putBoolean("rules_seeded", true).apply()
         }
         refreshApps()
+        Wallpapers.schedule(this)
+        Wallpapers.listenForLock(this)
         getSystemService(LauncherApps::class.java).registerCallback(object : LauncherApps.Callback() {
             override fun onPackageRemoved(p: String?, u: UserHandle?) = refreshApps()
             override fun onPackageAdded(p: String?, u: UserHandle?) = refreshApps()
@@ -61,6 +64,7 @@ class SeraphicApp : Application() {
             next.value = Cal.next(this@SeraphicApp)
             today.value = Usage.today(this@SeraphicApp)
             store.rollover()
+            Wallpapers.checkDaily(this@SeraphicApp)
         }
     }
 

@@ -1,6 +1,9 @@
 package app.seraphic.ui
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
@@ -48,7 +51,7 @@ class HomeActions(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun HomeScreen(s: HomeState, a: HomeActions) = Screen(
+fun HomeScreen(s: HomeState, a: HomeActions, wall: ImageBitmap? = null) = Screen(
     Modifier
         .pointerInput(Unit) {
             var total = 0f
@@ -64,6 +67,11 @@ fun HomeScreen(s: HomeState, a: HomeActions) = Screen(
 ) {
     val c = S
     val haptic = LocalHapticFeedback.current
+    // A Seraphic wallpaper shown on home sits under a dark veil so the text keeps its contrast.
+    if (wall != null) {
+        Image(wall, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        Box(Modifier.fillMaxSize().background(c.bg.copy(alpha = 0.55f)))
+    }
     Body(padTop = 34.dp) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
             Column {

@@ -1,5 +1,15 @@
 package app.seraphic
 
+import app.seraphic.data.WallFreq
+import app.seraphic.data.WallTarget
+import app.seraphic.sys.Wallpapers
+import app.seraphic.ui.WallActions
+import app.seraphic.ui.WallPrefs
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.TimePickerDialog
@@ -201,6 +211,10 @@ private fun Root(homePressed: MutableStateFlow<Int>, deepRule: MutableStateFlow<
         runCatching { homeRole.launch(Perms.homeIntent(ctx)) }.onFailure { Apps.safeStart(ctx, Intent(android.provider.Settings.ACTION_HOME_SETTINGS)) }
     }
 
+    val showOnHome = st.lockWall >= 0 && st.wallTarget != WallTarget.Lock
+    val homeWall by produceState<ImageBitmap?>(null, st.lockWall, showOnHome) {
+        value = if (showOnHome) withContext(Dispatchers.IO) { Wallpapers.decode(ctx, st.lockWall, 2)?.asImageBitmap() } else null
+    }
     val ins = rememberSystemInsets()
     SeraphicTheme(light) {
         CompositionLocalProvider(LocalInsets provides ins) {
@@ -337,6 +351,7 @@ private fun Root(homePressed: MutableStateFlow<Int>, deepRule: MutableStateFlow<
                                 onSwipeDown = { expandNotifications(ctx) },
                                 onLongPress = { options = true },
                             ),
+                            homeWall,
                         )
                         Route.Drawer -> {
                             BackHandler { route = Route.Home }
@@ -586,14 +601,32 @@ private fun Root(homePressed: MutableStateFlow<Int>, deepRule: MutableStateFlow<
                     onDismiss = { partnerSheet = false },
                 )
                 val walls = remember(lockSheet) { if (lockSheet) LockWalls.thumbs(ctx) else emptyList() }
-                LockWallSheet(lockSheet, walls, st.lockWall, lockBusy, onPick = { i ->
+                fun setWall(i: Int, target: WallTarget, msg: String?) {
                     lockBusy = true
                     scope.launch {
-                        val ok = LockWalls.apply(ctx, i)
+                        val ok = Wallpapers.apply(ctx, i, target)
                         lockBusy = false
-                        if (ok) { a.store.update { it.copy(lockWall = i) }; say("${LockWalls.names[i]} is on your lock screen") } else say("This phone didn't accept a lock screen wallpaper")
+                        if (ok) { a.store.update { it.copy(lockWall = i, wallDay = Store.today()) }; msg?.let(::say) }
+                        else say("This phone didn't accept the wallpaper")
                     }
-                }, onDismiss = { lockSheet = false })
+                }
+                LockWallSheet(
+                    lockSheet, walls, st.lockWall, lockBusy,
+                    WallPrefs(st.wallFreq, st.wallTarget, st.wallPin, st.wallShuffle),
+                    WallActions(
+                        onPick = { i ->
+                            val where = when (st.wallTarget) { WallTarget.Lock -> "lock screen"; WallTarget.Home -> "home screen"; WallTarget.Both -> "lock and home screens" }
+                            // Picking a different picture releases a pin on another one.
+                            if (st.wallPin >= 0 && st.wallPin != i) a.store.update { it.copy(wallPin = -1) }
+                            setWall(i, st.wallTarget, "${LockWalls.names[i]} is on your $where")
+                        },
+                        onFreq = { f -> a.store.update { it.copy(wallFreq = f) }; say(when (f) { WallFreq.Daily -> "A new wallpaper each day"; WallFreq.EveryLock -> "A new wallpaper each time you lock"; WallFreq.Off -> "Rotation off" }) },
+                        onTarget = { t -> a.store.update { it.copy(wallTarget = t) }; if (st.lockWall >= 0) setWall(st.lockWall, t, null) },
+                        onShuffle = { v -> a.store.update { it.copy(wallShuffle = v) } },
+                        onPin = { v -> if (st.lockWall >= 0) { a.store.update { it.copy(wallPin = if (v) st.lockWall else -1) }; say(if (v) "${LockWalls.names[st.lockWall]} pinned" else "Unpinned") } },
+                    ),
+                    onDismiss = { lockSheet = false },
+                )
                 Toast(if (toast != null) toastText else null)
             }
         }

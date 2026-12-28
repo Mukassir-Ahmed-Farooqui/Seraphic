@@ -209,7 +209,7 @@ class ScreensTest {
     @Test fun s98() = shot("98-lockscreen") {
         Box(Modifier.fillMaxSize()) {
             HomeScreen(home, HomeActions())
-            LockWallSheet(true, LockWalls.names.map { Wall(it, null) }, 1, false, {}, {})
+            LockWallSheet(true, LockWalls.names.map { Wall(it, null) }, 1, false, WallPrefs(pin = 1), WallActions(), {})
         }
     }
 }

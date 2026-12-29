@@ -111,7 +111,7 @@ object PlanWidgets {
     private val agenda = WKind("plan.agenda", "Agenda", WFamily.Plan, listOf(WSize.M, WSize.L), onTap = { w, c -> openCalendar(c, w.d.now) }) { w ->
         val d = w.d; val c = S
         val list = today(d)
-        val show = if (w.size == WSize.L) 7 else 3
+        val show = if (w.size == WSize.L) 6 else 2
         Column {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Eyebrow("Today · ${list.size} event" + if (list.size == 1) "" else "s")
@@ -132,6 +132,7 @@ object PlanWidgets {
                     Txt(if (e.allDay) "All day" else hm(e.begin, d), T.mono(11.5f), color = c.muted)
                 }
             }
+            if (list.size > show) Txt("+${list.size - show} more today", T.xs, Modifier.padding(start = 15.dp, top = 2.dp), color = c.faint)
         }
     }
 

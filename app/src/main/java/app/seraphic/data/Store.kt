@@ -59,6 +59,7 @@ data class Settings(
     val wallPin: Int = -1,               // pinned favourite, -1 none
     val wallShuffle: Boolean = false,
     val wallDay: Int = 0,                // yyyymmdd of the last rotation or pick
+    val widgets: List<Placed> = emptyList(),
 )
 
 class Store(private val ctx: Context) {
@@ -166,6 +167,15 @@ class Store(private val ctx: Context) {
     }
     fun endFocus() = update { it.copy(focus = null) }
 
+    // ---------- widgets ----------
+    fun addWidget(p: Placed) = update { it.copy(widgets = it.widgets + p) }
+    fun removeWidget(id: String) = update { s -> s.copy(widgets = s.widgets.filterNot { it.id == id }) }
+    fun editWidget(id: String, f: (Placed) -> Placed) = update { s -> s.copy(widgets = s.widgets.map { if (it.id == id) f(it) else it }) }
+    fun moveWidget(id: String, by: Int) = update { s ->
+        val l = s.widgets.toMutableList(); val i = l.indexOfFirst { it.id == id }; val j = i + by
+        if (i >= 0 && j in l.indices) l.add(j, l.removeAt(i)); s.copy(widgets = l)
+    }
+
     // ---------- stats ----------
     fun recordSkip(pkg: String, savedMs: Long) = update { s ->
         val st = s.stats.rolled()
@@ -209,6 +219,7 @@ class Store(private val ctx: Context) {
             put("wallPin", s.wallPin)
             put("wallShuffle", s.wallShuffle)
             put("wallDay", s.wallDay)
+            put("widgets", JSONArray(s.widgets.map { WidgetsJson.put(it) }))
             put("todos", JSONArray(s.todos.map { JSONObject().put("id", it.id).put("text", it.text).put("done", it.done).put("note", it.note).put("doneAt", it.doneAt) }))
         }.toString()
 
@@ -247,6 +258,7 @@ class Store(private val ctx: Context) {
                 wallPin = o.optInt("wallPin", -1),
                 wallShuffle = o.optBoolean("wallShuffle", false),
                 wallDay = o.optInt("wallDay", 0),
+                widgets = o.optJSONArray("widgets").objs().mapNotNull { WidgetsJson.get(it) },
                 todos = o.optJSONArray("todos")?.let { a -> (0 until a.length()).map { i -> a.getJSONObject(i).let { Todo(it.getString("id"), it.getString("text"), it.optBoolean("done"), it.optString("note"), it.optLong("doneAt")) } } } ?: emptyList(),
             )
         }.getOrDefault(Settings())

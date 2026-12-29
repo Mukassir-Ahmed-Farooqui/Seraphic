@@ -174,4 +174,36 @@ class EngineTest {
         assertEquals(listOf(9, 9, 20261228), listOf(back.lockWall, back.wallPin, back.wallDay))
         assertEquals(WallFreq.EveryLock, back.wallFreq); assertEquals(WallTarget.Lock, back.wallTarget); assertTrue(back.wallShuffle)
     }
+
+    // ---------- widgets (Phase 3) ----------
+    @Test fun widgetRowsPairNarrowAndIsolateWide() {
+        val S = app.seraphic.data.WSize.S; val M = app.seraphic.data.WSize.M; val T = app.seraphic.data.WSize.Tiny
+        assertEquals(listOf(listOf(0), listOf(1, 2), listOf(3), listOf(4)), app.seraphic.data.packRows(listOf(M, S, T, M, S)))
+        assertEquals(listOf(listOf(0), listOf(1)), app.seraphic.data.packRows(listOf(S, M)))
+    }
+
+    @Test fun widgetJsonRoundTrips() {
+        val p = app.seraphic.data.Placed("ab12", "time.countdown", app.seraphic.data.WSize.M, app.seraphic.data.WStyle.Glass, mapOf("title" to "Goa", "at" to "1767225600000"))
+        assertEquals(p, app.seraphic.data.WidgetsJson.get(app.seraphic.data.WidgetsJson.put(p)))
+    }
+
+    @Test fun sunriseInHyderabadIsEarlyMorning() {
+        val ist = TimeZone.getTimeZone("Asia/Kolkata")
+        val now = 1798431060000L // 2026-12-28 09:41 IST
+        val (rise, set) = app.seraphic.data.Sky.sun(now, 17.385, 78.487, ist)!!
+        val c = java.util.Calendar.getInstance(ist)
+        c.timeInMillis = rise; val rh = c.get(java.util.Calendar.HOUR_OF_DAY) * 60 + c.get(java.util.Calendar.MINUTE)
+        c.timeInMillis = set; val sh = c.get(java.util.Calendar.HOUR_OF_DAY) * 60 + c.get(java.util.Calendar.MINUTE)
+        assertTrue("sunrise $rh", rh in (6 * 60 + 30)..(6 * 60 + 55))
+        assertTrue("sunset $sh", sh in (17 * 60 + 40)..(18 * 60 + 5))
+    }
+
+    @Test fun moonAndProgressAreSane() {
+        val fullMoon = 1798075680000L // 2026-12-24 01:28 UTC, full moon
+        val age = app.seraphic.data.Sky.moonAge(fullMoon)
+        assertTrue("age $age", age in 13.0..16.5)
+        assertTrue(app.seraphic.data.Sky.moonLit(age) > 0.9)
+        val (d, w, y) = app.seraphic.data.Sky.progress(1798431060000L, TimeZone.getTimeZone("Asia/Kolkata"))
+        assertTrue(d in 0.39f..0.42f); assertTrue(w in 0f..1f); assertTrue(y > 0.98f)
+    }
 }

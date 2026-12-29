@@ -95,11 +95,22 @@ class ScreensTest {
             pw("time.strip", app.seraphic.data.WSize.Wide), pw("time.alarm", app.seraphic.data.WSize.Tiny), pw("time.timer", app.seraphic.data.WSize.Tiny),
         ))
     }
+    @Test fun w03() = shot("w03-calendar") {
+        WidgetPage("Widgets · Plan", "Your days, ", "at a glance", "Month and agenda, read from the calendars on this phone.",
+            listOf(pw("plan.month", app.seraphic.data.WSize.L), pw("plan.agenda", app.seraphic.data.WSize.M)), wdp)
+    }
+    @Test fun w04() = shot("w04-plan") {
+        WidgetPage("Widgets · Plan", "Small ", "promises", "Habits, to-dos, notes and the next thing on your day.", listOf(
+            pw("plan.habits", app.seraphic.data.WSize.M, mapOf("d0" to (20790L..20815L).filter { it != 20800L }.joinToString(","), "d1" to "20805,20807,20809,20811,20813,20814", "d2" to (20795L..20814L).joinToString(","))),
+            pw("plan.todo", app.seraphic.data.WSize.S), pw("plan.note", app.seraphic.data.WSize.S, mapOf("text" to "Buy strings before Sunday. Ask Ayaan about the jam.", "t" to "1798423860000")),
+            pw("plan.next", app.seraphic.data.WSize.M),
+        ), wdp)
+    }
     @Test fun w09() = shot("w09-widgets-page") {
         WidgetsScreen(
             listOf("Morning", "Focus"),
             listOf(pw("time.clock", app.seraphic.data.WSize.M), pw("time.day", app.seraphic.data.WSize.S), pw("time.alarm", app.seraphic.data.WSize.Tiny), pw("time.timer", app.seraphic.data.WSize.Tiny),
-                pw("time.world", app.seraphic.data.WSize.M).copy(id = "n", grid = 1)),
+                pw("plan.next", app.seraphic.data.WSize.M).copy(id = "n", grid = 1)),
             wdp, WidgetPageActions(),
         )
     }

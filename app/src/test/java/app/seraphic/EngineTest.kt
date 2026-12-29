@@ -183,6 +183,12 @@ class EngineTest {
         assertEquals(6, app.seraphic.data.bentoRows(listOf(M, S, T, T, S), cells))
     }
 
+    @Test fun habitStreakCountsBackFromToday() {
+        assertEquals(3, app.seraphic.ui.PlanWidgets.streak(setOf(10L, 9L, 8L, 6L), 10L))
+        assertEquals(2, app.seraphic.ui.PlanWidgets.streak(setOf(9L, 8L), 10L))
+        assertEquals(0, app.seraphic.ui.PlanWidgets.streak(setOf(7L), 10L))
+    }
+
     @Test fun widgetJsonRoundTrips() {
         val p = app.seraphic.data.Placed("ab12", "time.countdown", app.seraphic.data.WSize.M, app.seraphic.data.WStyle.Glass, mapOf("title" to "Goa", "at" to "1767225600000"), grid = 1)
         assertEquals(p, app.seraphic.data.WidgetsJson.get(app.seraphic.data.WidgetsJson.put(p)))

@@ -76,7 +76,7 @@ class WKind(
 )
 
 object Catalog {
-    val all: List<WKind> by lazy { TimeWidgets.kinds }
+    val all: List<WKind> by lazy { TimeWidgets.kinds + PlanWidgets.kinds }
     fun get(id: String) = all.firstOrNull { it.id == id }
     fun of(f: WFamily?) = if (f == null) all else all.filter { it.family == f }
 }

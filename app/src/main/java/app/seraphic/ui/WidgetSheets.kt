@@ -136,6 +136,20 @@ fun BoxScope.WidgetOptionsSheet(
                     LiText("Date", SimpleDateFormat("EEE, d MMMM yyyy", Locale.getDefault()).format(Date(at)), Modifier.weight(1f)); Ico(I.cal, size = 18.dp, tint = c.muted)
                 }
             }
+            if (kind.id == "plan.note" || kind.id == "plan.habits") {
+                val note = kind.id == "plan.note"
+                Eyebrow(if (note) "Note" else "Habits, one per line (up to 3)", Modifier.padding(top = 20.dp))
+                var text by remember(p.id) { mutableStateOf(if (note) p.cfg["text"].orEmpty() else PlanWidgets.habits(p.cfg).joinToString("\n")) }
+                InputBox(Modifier.padding(top = 10.dp), height = 120.dp) {
+                    BasicTextField(
+                        text, { v ->
+                            text = v
+                            onChange(p.copy(cfg = p.cfg + if (note) mapOf("text" to v, "t" to System.currentTimeMillis().toString()) else mapOf("habits" to v)))
+                        }, Modifier.weight(1f).padding(vertical = 14.dp),
+                        textStyle = T.ui(15.5f).copy(color = c.text), cursorBrush = SolidColor(c.halo),
+                    )
+                }
+            }
             if (kind.id == "time.timer") {
                 Eyebrow("Length", Modifier.padding(top = 20.dp))
                 val mins = p.cfg["mins"]?.toIntOrNull() ?: 5

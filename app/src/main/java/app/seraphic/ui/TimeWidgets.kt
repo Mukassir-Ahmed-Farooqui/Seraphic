@@ -224,7 +224,7 @@ object TimeWidgets {
         val lit = Sky.moonLit(age).toFloat()
         Column(Modifier.fillMaxWidth()) {
             Eyebrow("Moon")
-            Canvas(Modifier.padding(top = 14.dp).size(80.dp).align(Alignment.CenterHorizontally)) {
+            Canvas(Modifier.padding(top = 8.dp).size(72.dp).align(Alignment.CenterHorizontally)) {
                 val r = size.minDimension / 2 - 2.dp.toPx()
                 drawCircle(Color(0xFF232327), r)
                 val rx = r * abs(1 - 2 * lit)

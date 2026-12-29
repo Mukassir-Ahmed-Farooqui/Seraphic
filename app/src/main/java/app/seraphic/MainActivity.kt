@@ -82,7 +82,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-enum class Route { Welcome, Goals, Reality, Essentials, Distractions, Permissions, Accessibility, Ready, Home, Drawer, Search, Today, Intentions, Rule, Blocks, Schedule }
+enum class Route { Welcome, Goals, Reality, Essentials, Distractions, Permissions, Accessibility, Ready, Home, Drawer, Search, Today, Widgets, Intentions, Rule, Blocks, Schedule }
 
 private val ONBOARDING = listOf(Route.Welcome, Route.Goals, Route.Reality, Route.Essentials, Route.Distractions, Route.Permissions, Route.Ready)
 
@@ -176,6 +176,7 @@ private fun Root(homePressed: MutableStateFlow<Int>, deepRule: MutableStateFlow<
     var lockSheet by remember { mutableStateOf(false) }
     var lockBusy by remember { mutableStateOf(false) }
     var widgetPicker by remember { mutableStateOf(false) }
+    var widgetGrid by remember { mutableIntStateOf(0) }
     var widgetEdit by remember { mutableStateOf<String?>(null) }
     var focusMinutes by remember { mutableIntStateOf(50) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -185,7 +186,7 @@ private fun Root(homePressed: MutableStateFlow<Int>, deepRule: MutableStateFlow<
             "seraphic:intentions" -> route = Route.Intentions
             "seraphic:blocks" -> route = Route.Blocks
             "seraphic:lock" -> { route = Route.Home; lockSheet = true }
-            "seraphic:widgets" -> { route = Route.Home; widgetPicker = true }
+            "seraphic:widgets" -> route = Route.Widgets
             else -> { route = Route.Home; options = true }
         }
     }
@@ -218,9 +219,12 @@ private fun Root(homePressed: MutableStateFlow<Int>, deepRule: MutableStateFlow<
     val homeWall by produceState<ImageBitmap?>(null, st.lockWall, showOnHome) {
         value = if (showOnHome) withContext(Dispatchers.IO) { Wallpapers.decode(ctx, st.lockWall, 2)?.asImageBitmap() } else null
     }
-    val wdata = remember(now, battery, next, resumeTick) {
+    val events by a.events.collectAsState()
+    val wdata = remember(now, battery, next, resumeTick, events, st.todos) {
         WData(
             now = now, is24 = DateFormat.is24HourFormat(ctx), next = next, battery = battery,
+            events = events, calendarOk = Perms.calendar(ctx), todos = st.todos,
+            onTodo = { a.store.toggleTodo(it) }, onOpenToday = { route = Route.Today },
             alarm = runCatching { ctx.getSystemService(android.app.AlarmManager::class.java)?.nextAlarmClock?.triggerTime }.getOrNull(),
         )
     }
@@ -233,6 +237,11 @@ private fun Root(homePressed: MutableStateFlow<Int>, deepRule: MutableStateFlow<
                     transitionSpec = {
                         val onb = initialState in ONBOARDING || initialState == Route.Accessibility
                         when {
+                            targetState == Route.Widgets ->
+                                (slideInHorizontally(spring(dampingRatio = 0.9f, stiffness = 380f)) { -it } + fadeIn(tween(200))) togetherWith
+                                    (slideOutHorizontally(tween(260)) { it / 4 } + fadeOut(tween(200)))
+                            initialState == Route.Widgets ->
+                                (slideInHorizontally(tween(280)) { it / 4 } + fadeIn(tween(220))) togetherWith (slideOutHorizontally(tween(260)) { -it } + fadeOut(tween(200)))
                             targetState == Route.Drawer || targetState == Route.Today ->
                                 (slideInVertically(spring(dampingRatio = 0.9f, stiffness = 380f)) { it / 3 } + fadeIn(tween(200))) togetherWith fadeOut(tween(150))
                             initialState == Route.Drawer || initialState == Route.Today ->
@@ -359,11 +368,9 @@ private fun Root(homePressed: MutableStateFlow<Int>, deepRule: MutableStateFlow<
                                 onSwipeUp = { drawerFilter = 0; route = Route.Drawer },
                                 onSwipeDown = { expandNotifications(ctx) },
                                 onLongPress = { options = true },
-                                onWidgetLong = { widgetEdit = it },
-                                onWidgetCfg = { id, cfg -> a.store.editWidget(id) { it.copy(cfg = cfg) } },
-                                onAddWidget = { widgetPicker = true },
+                                onSwipeRight = { route = Route.Widgets },
                             ),
-                            homeWall, wdata,
+                            homeWall,
                         )
                         Route.Drawer -> {
                             BackHandler { route = Route.Home }
@@ -419,6 +426,22 @@ private fun Root(homePressed: MutableStateFlow<Int>, deepRule: MutableStateFlow<
                                 onAddToday = { a.store.addTodo(it); say("Added to Today"); query = "" },
                                 onWeb = { Apps.web(ctx, it) },
                                 onClose = { kb?.hide(); route = Route.Drawer },
+                            )
+                        }
+                        Route.Widgets -> {
+                            BackHandler { route = Route.Home }
+                            WidgetsScreen(
+                                st.grids, st.widgets, wdata,
+                                WidgetPageActions(
+                                    onClose = { route = Route.Home },
+                                    onAdd = { g -> widgetGrid = g; widgetPicker = true },
+                                    onOptions = { widgetEdit = it },
+                                    onCfg = { id, cfg -> a.store.editWidget(id) { it.copy(cfg = cfg) } },
+                                    onPlace = { id, g, before -> a.store.placeWidget(id, g, before) },
+                                    onNewGrid = { a.store.addGrid("Grid ${st.grids.size + 1}") },
+                                    onRenameGrid = { i, n -> a.store.renameGrid(i, n) },
+                                    onRemoveGrid = { i -> a.store.removeGrid(i); say("Grid removed") },
+                                ),
                             )
                         }
                         Route.Today -> {
@@ -640,14 +663,13 @@ private fun Root(homePressed: MutableStateFlow<Int>, deepRule: MutableStateFlow<
                     onDismiss = { lockSheet = false },
                 )
                 WidgetPickerSheet(widgetPicker, wdata.copy(live = false), onAdd = { p ->
-                    a.store.addWidget(p); widgetPicker = false; route = Route.Home
-                    say("${Catalog.get(p.kind)?.name ?: "Widget"} added. Hold it to change or remove it")
+                    a.store.addWidget(p.copy(grid = widgetGrid.coerceIn(0, st.grids.size - 1))); widgetPicker = false; route = Route.Widgets
+                    say("${Catalog.get(p.kind)?.name ?: "Widget"} added. Hold it to rearrange")
                 }, onDismiss = { widgetPicker = false })
                 val editing = st.widgets.firstOrNull { it.id == widgetEdit }
                 WidgetOptionsSheet(
-                    editing, st.widgets.indexOfFirst { it.id == widgetEdit }, st.widgets.size, wdata,
-                    onChange = { p -> a.store.editWidget(p.id) { p } },
-                    onMove = { by -> widgetEdit?.let { a.store.moveWidget(it, by) } },
+                    editing, st.grids, wdata,
+                    onChange = { p -> if (p.grid != editing?.grid) a.store.placeWidget(p.id, p.grid, null); a.store.editWidget(p.id) { p } },
                     onRemove = { widgetEdit?.let { a.store.removeWidget(it) }; widgetEdit = null; say("Widget removed") },
                     onDismiss = { widgetEdit = null },
                 )
@@ -675,7 +697,7 @@ private fun homeState(
             HomeItem(id, f.name, f.apps.count { byKey.containsKey(it) })
         } else byKey[id]?.let { HomeItem(id, st.renamed[id] ?: it.label) }
     }
-    return HomeState(time, date, sub, battery, st.todos, items, if (Usage.granted(ctx)) "${Usage.fmt(screenMs)} today" else "Screen time off", st.widgets)
+    return HomeState(time, date, sub, battery, st.todos, items, if (Usage.granted(ctx)) "${Usage.fmt(screenMs)} today" else "Screen time off")
 }
 
 /** Seraphic's own screens, findable from the app list and search like any app. */

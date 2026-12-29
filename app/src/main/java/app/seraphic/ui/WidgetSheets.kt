@@ -106,8 +106,8 @@ fun BoxScope.WidgetPickerSheet(visible: Boolean, d: WData, onAdd: (Placed) -> Un
 // ---------------------------------------------------------------- long-press on a widget
 @Composable
 fun BoxScope.WidgetOptionsSheet(
-    p: Placed?, index: Int, count: Int, d: WData,
-    onChange: (Placed) -> Unit, onMove: (Int) -> Unit, onRemove: () -> Unit, onDismiss: () -> Unit,
+    p: Placed?, grids: List<String>, d: WData,
+    onChange: (Placed) -> Unit, onRemove: () -> Unit, onDismiss: () -> Unit,
 ) {
     val c = S
     val ctx = LocalContext.current
@@ -146,11 +146,13 @@ fun BoxScope.WidgetOptionsSheet(
             if (kind.sizes.size > 1) { Eyebrow("Size", Modifier.padding(top = 20.dp)); SizeChips(kind.sizes, p.size) { onChange(p.copy(size = it)) } }
             Eyebrow("Style", Modifier.padding(top = 20.dp, bottom = 10.dp))
             Seg(listOf("Card", "Glass", "Bare", "Paper"), p.style.ordinal) { onChange(p.copy(style = WStyle.entries[it])) }
-            Row(Modifier.fillMaxWidth().padding(top = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Btn("Move up", Modifier.weight(1f), BtnKind.Sec, height = 46.dp, fontSize = 14f, enabled = index > 0, textColor = if (index > 0) c.text else c.faint) { onMove(-1) }
-                Btn("Move down", Modifier.weight(1f), BtnKind.Sec, height = 46.dp, fontSize = 14f, enabled = index < count - 1, textColor = if (index < count - 1) c.text else c.faint) { onMove(1) }
+            if (grids.size > 1) {
+                Eyebrow("Grid", Modifier.padding(top = 20.dp))
+                Row(Modifier.padding(top = 10.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    grids.forEachIndexed { i, g -> Chip(g.ifBlank { "Untitled" }, on = p.grid == i, onClick = { onChange(p.copy(grid = i)) }) }
+                }
             }
-            Btn("Remove from home", Modifier.padding(top = 12.dp), BtnKind.Ghost, height = 44.dp, fontSize = 14f, textColor = c.stop, onClick = onRemove)
+            Btn("Remove widget", Modifier.padding(top = 20.dp), BtnKind.Ghost, height = 44.dp, fontSize = 14f, textColor = c.stop, onClick = onRemove)
         }
     }
 }

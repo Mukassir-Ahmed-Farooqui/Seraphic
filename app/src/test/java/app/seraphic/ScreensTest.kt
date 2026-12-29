@@ -66,14 +66,21 @@ class ScreensTest {
     private fun pw(kind: String, size: app.seraphic.data.WSize, cfg: Map<String, String> = emptyMap()) =
         app.seraphic.data.Placed(kind, kind, size, Catalog.get(kind)!!.style, cfg)
 
-    @Composable private fun WidgetPage(eyebrow: String, title: String, italic: String, sub: String, items: List<app.seraphic.data.Placed>) {
+    @Composable private fun WidgetPage(eyebrow: String, title: String, italic: String, sub: String, items: List<app.seraphic.data.Placed>, d: WData = wd) {
         Body(padTop = 50.dp) {
             Eyebrow(eyebrow, Modifier.padding(top = 14.dp))
             Row(Modifier.padding(top = 6.dp)) { Txt(title, T.h1); Txt(italic, T.h1.copy(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)) }
             Txt(sub, T.small, Modifier.padding(top = 6.dp), color = S.muted)
-            WidgetArea(items, wd, Modifier.padding(top = 18.dp))
+            Box(Modifier.padding(top = 18.dp)) { BentoGrid(items, d, false, 0, WidgetPageActions()) }
         }
     }
+    private val ev = listOf(
+        app.seraphic.sys.CalEvent(1, "Standup", 1798434000000L, 1798435800000L, "Google Meet", false),
+        app.seraphic.sys.CalEvent(2, "Lunch with Riya", 1798443000000L, 1798446600000L, "Paradise, Banjara Hills", false),
+        app.seraphic.sys.CalEvent(3, "Study hours", 1798453800000L, 1798464600000L, "Block active", false),
+        app.seraphic.sys.CalEvent(4, "New Year's Eve dinner", 1798732800000L, 1798740000000L, "", false),
+    )
+    private val wdp get() = wd.copy(events = ev, todos = listOf(Todo("1", "Submit LFX proposal", done = true), Todo("2", "Call Ammi"), Todo("3", "Fix pill drag bug")))
 
     @Test fun w01() = shot("w01-time") {
         WidgetPage("Widgets · Time", "Time, ", "kept quietly", "Type-led clocks that sit like a magazine cover.", listOf(
@@ -88,8 +95,13 @@ class ScreensTest {
             pw("time.strip", app.seraphic.data.WSize.Wide), pw("time.alarm", app.seraphic.data.WSize.Tiny), pw("time.timer", app.seraphic.data.WSize.Tiny),
         ))
     }
-    @Test fun w09() = shot("w09-home-widgets") {
-        HomeScreen(home.copy(widgets = listOf(pw("time.clock", app.seraphic.data.WSize.M), pw("time.day", app.seraphic.data.WSize.S))), HomeActions(), wdata = wd)
+    @Test fun w09() = shot("w09-widgets-page") {
+        WidgetsScreen(
+            listOf("Morning", "Focus"),
+            listOf(pw("time.clock", app.seraphic.data.WSize.M), pw("time.day", app.seraphic.data.WSize.S), pw("time.alarm", app.seraphic.data.WSize.Tiny), pw("time.timer", app.seraphic.data.WSize.Tiny),
+                pw("time.world", app.seraphic.data.WSize.M).copy(id = "n", grid = 1)),
+            wdp, WidgetPageActions(),
+        )
     }
     @Test fun w10() = shot("w10-picker") {
         Box(Modifier.fillMaxSize()) { WidgetPickerSheet(true, wd, {}, {}) }

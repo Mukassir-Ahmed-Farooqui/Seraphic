@@ -2,20 +2,12 @@ package app.seraphic.ui
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.Velocity
-import app.seraphic.data.Placed
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -31,7 +23,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,7 +40,6 @@ data class HomeItem(val id: String, val label: String, val folderCount: Int = 0)
 data class HomeState(
     val time: String, val date: String, val sub: String, val ring: Int,
     val todos: List<Todo>, val items: List<HomeItem>, val screenTime: String,
-    val widgets: List<Placed> = emptyList(),
 )
 
 class HomeActions(
@@ -58,13 +48,12 @@ class HomeActions(
     val onItem: (HomeItem) -> Unit = {}, val onItemLong: (HomeItem) -> Unit = {},
     val onPhone: () -> Unit = {}, val onCamera: () -> Unit = {}, val onScreenTime: () -> Unit = {},
     val onSwipeUp: () -> Unit = {}, val onSwipeDown: () -> Unit = {}, val onLongPress: () -> Unit = {},
-    val onWidgetLong: (String) -> Unit = {}, val onWidgetCfg: (String, Map<String, String>) -> Unit = { _, _ -> },
-    val onAddWidget: () -> Unit = {},
+    val onSwipeRight: () -> Unit = {},
 )
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun HomeScreen(s: HomeState, a: HomeActions, wall: ImageBitmap? = null, wdata: WData? = null) = Screen(
+fun HomeScreen(s: HomeState, a: HomeActions, wall: ImageBitmap? = null) = Screen(
     Modifier
         .pointerInput(Unit) {
             var total = 0f
@@ -76,6 +65,15 @@ fun HomeScreen(s: HomeState, a: HomeActions, wall: ImageBitmap? = null, wdata: W
                 onVerticalDrag = { _, dy -> total += dy },
             )
         }
+        .pointerInput(Unit) {
+            // Swipe right opens the widgets page, which slides in from the left.
+            var dx = 0f
+            detectHorizontalDragGestures(
+                onDragStart = { dx = 0f },
+                onDragEnd = { if (dx > 80.dp.toPx()) a.onSwipeRight() },
+                onHorizontalDrag = { _, d -> dx += d },
+            )
+        }
         .pointerInput(Unit) { detectTapGestures(onLongPress = { a.onLongPress() }) }
 ) {
     val c = S
@@ -85,26 +83,7 @@ fun HomeScreen(s: HomeState, a: HomeActions, wall: ImageBitmap? = null, wdata: W
         Image(wall, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         Box(Modifier.fillMaxSize().background(c.bg.copy(alpha = 0.55f)))
     }
-    // With widgets, home can outgrow the screen: it scrolls, and a pull past either end still opens the
-    // drawer (up) or the notifications (down), like the swipes on a plain home.
-    val scrolls = s.widgets.isNotEmpty()
-    val density = LocalDensity.current
-    val act by rememberUpdatedState(a)
-    val edge = remember {
-        object : NestedScrollConnection {
-            var acc = 0f; var fired = false
-            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                if (source == NestedScrollSource.UserInput && !fired) {
-                    acc += available.y
-                    val t = with(density) { 60.dp.toPx() }
-                    if (acc < -t) { fired = true; act.onSwipeUp() } else if (acc > t) { fired = true; act.onSwipeDown() }
-                }
-                return Offset.Zero
-            }
-            override suspend fun onPreFling(available: Velocity): Velocity { acc = 0f; fired = false; return Velocity.Zero }
-        }
-    }
-    Body(if (scrolls) Modifier.nestedScroll(edge).verticalScroll(rememberScrollState()) else Modifier, padTop = 34.dp) {
+    Body(padTop = 34.dp) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
             Column {
                 Txt(s.time, T.serif(96f, 0.86f, -0.03f), Modifier.tap(scaleTo = 0.98f, onClick = a.onClock))
@@ -155,11 +134,6 @@ fun HomeScreen(s: HomeState, a: HomeActions, wall: ImageBitmap? = null, wdata: W
             }
         }
 
-        // Widgets (Phase 3)
-        if (s.widgets.isNotEmpty() && wdata != null) {
-            WidgetArea(s.widgets, wdata, Modifier.padding(top = 20.dp), onLong = a.onWidgetLong, onCfg = a.onWidgetCfg, onAdd = a.onAddWidget)
-        }
-
         // Essentials
         Column(Modifier.padding(top = 26.dp)) {
             s.items.forEach { it ->
@@ -176,7 +150,6 @@ fun HomeScreen(s: HomeState, a: HomeActions, wall: ImageBitmap? = null, wdata: W
                 }
             }
         }
-        if (scrolls) VGap(120.dp + LocalInsets.current.bottomExtra)
     }
     Row(
         Modifier.align(Alignment.BottomCenter).fillMaxWidth()

@@ -176,14 +176,15 @@ class EngineTest {
     }
 
     // ---------- widgets (Phase 3) ----------
-    @Test fun widgetRowsPairNarrowAndIsolateWide() {
+    @Test fun bentoFillsGapsBesideSmallTiles() {
         val S = app.seraphic.data.WSize.S; val M = app.seraphic.data.WSize.M; val T = app.seraphic.data.WSize.Tiny
-        assertEquals(listOf(listOf(0), listOf(1, 2), listOf(3), listOf(4)), app.seraphic.data.packRows(listOf(M, S, T, M, S)))
-        assertEquals(listOf(listOf(0), listOf(1)), app.seraphic.data.packRows(listOf(S, M)))
+        val cells = app.seraphic.data.bento(listOf(M, S, T, T, S))
+        assertEquals(listOf(app.seraphic.data.Cell(0, 0), app.seraphic.data.Cell(0, 2), app.seraphic.data.Cell(2, 2), app.seraphic.data.Cell(2, 3), app.seraphic.data.Cell(0, 4)), cells)
+        assertEquals(6, app.seraphic.data.bentoRows(listOf(M, S, T, T, S), cells))
     }
 
     @Test fun widgetJsonRoundTrips() {
-        val p = app.seraphic.data.Placed("ab12", "time.countdown", app.seraphic.data.WSize.M, app.seraphic.data.WStyle.Glass, mapOf("title" to "Goa", "at" to "1767225600000"))
+        val p = app.seraphic.data.Placed("ab12", "time.countdown", app.seraphic.data.WSize.M, app.seraphic.data.WStyle.Glass, mapOf("title" to "Goa", "at" to "1767225600000"), grid = 1)
         assertEquals(p, app.seraphic.data.WidgetsJson.get(app.seraphic.data.WidgetsJson.put(p)))
     }
 

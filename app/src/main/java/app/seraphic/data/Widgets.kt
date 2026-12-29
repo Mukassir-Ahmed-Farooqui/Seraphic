@@ -11,9 +11,10 @@ import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.sin
 
-/** Widget sizes from the design grid (dp at a 412dp-wide screen): S 2x2, M 4x2, L 4x4, Wide 4x1, Tiny 2x1. */
-enum class WSize(val label: String, val wide: Boolean, val tall: Float) {
-    S("S · 2×2", false, 1f), M("M", true, 1f), L("L", true, 2f), Wide("Wide", true, 0.49f), Tiny("Tiny", false, 0.49f);
+/** Widget sizes as spans of the 4-column bento grid: S 2x2, M 4x2, L 4x4, Wide 4x1, Tiny 2x1. */
+enum class WSize(val label: String, val cols: Int, val rows: Int) {
+    S("S · 2×2", 2, 2), M("M", 4, 2), L("L", 4, 4), Wide("Wide", 4, 1), Tiny("Tiny", 2, 1);
+    val wide get() = cols == 4
 }
 
 /** Card, Glass (halo glow), Bare (text straight on home), Paper (light card). */
@@ -28,36 +29,47 @@ data class Placed(
     val size: WSize,
     val style: WStyle,
     val cfg: Map<String, String> = emptyMap(),
+    /** Which of the user's bento grids it sits in. */
+    val grid: Int = 0,
 )
 
 object WidgetsJson {
-    fun put(p: Placed): JSONObject = JSONObject().put("id", p.id).put("kind", p.kind).put("size", p.size.name).put("style", p.style.name).put("cfg", JSONObject(p.cfg))
+    fun put(p: Placed): JSONObject = JSONObject().put("id", p.id).put("kind", p.kind).put("size", p.size.name).put("style", p.style.name).put("cfg", JSONObject(p.cfg)).put("grid", p.grid)
     fun get(o: JSONObject): Placed? = runCatching {
         Placed(
             o.getString("id"), o.getString("kind"), WSize.valueOf(o.getString("size")),
             runCatching { WStyle.valueOf(o.optString("style")) }.getOrDefault(WStyle.Card),
             o.optJSONObject("cfg")?.let { c -> c.keys().asSequence().associateWith { c.getString(it) } } ?: emptyMap(),
+            o.optInt("grid", 0),
         )
     }.getOrNull()
 }
 
+/** A widget's top-left cell in the bento grid. */
+data class Cell(val col: Int, val row: Int)
+
 /**
- * Packs widgets into rows: wide ones (M, L, Wide) take a row of their own, narrow ones (S, Tiny) pair up.
- * Returns rows of indices into [sizes].
+ * Bento packing: each widget, in order, takes the first free spot (row by row, left to right) on a
+ * [cols]-wide grid, so small tiles fill the gaps beside each other: an S next to two stacked Tiny.
  */
-fun packRows(sizes: List<WSize>): List<List<Int>> {
-    val rows = mutableListOf<List<Int>>()
-    var pending: Int? = null
-    sizes.forEachIndexed { i, s ->
-        if (s.wide) {
-            pending?.let { rows += listOf(it); pending = null }
-            rows += listOf(i)
-        } else if (pending == null) pending = i
-        else { rows += listOf(pending!!, i); pending = null }
+fun bento(sizes: List<WSize>, cols: Int = 4): List<Cell> {
+    val used = HashSet<Long>()
+    fun key(c: Int, r: Int) = r.toLong() * 64 + c
+    fun free(c: Int, r: Int, s: WSize) = c + s.cols <= cols && (0 until s.cols).all { dc -> (0 until s.rows).all { dr -> key(c + dc, r + dr) !in used } }
+    return sizes.map { s ->
+        var r = 0
+        var cell: Cell? = null
+        while (cell == null) {
+            for (c in 0..cols - s.cols) if (free(c, r, s)) { cell = Cell(c, r); break }
+            if (cell == null) r++
+        }
+        for (dc in 0 until s.cols) for (dr in 0 until s.rows) used += key(cell.col + dc, cell.row + dr)
+        cell
     }
-    pending?.let { rows += listOf(it) }
-    return rows
 }
+
+/** Rows the packed grid takes. */
+fun bentoRows(sizes: List<WSize>, cells: List<Cell>) = sizes.indices.maxOfOrNull { cells[it].row + sizes[it].rows } ?: 0
 
 /** Small astronomy and calendar sums for the Time widgets, free of Android so they run on the JVM. */
 object Sky {

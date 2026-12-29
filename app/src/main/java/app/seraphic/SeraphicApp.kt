@@ -29,6 +29,8 @@ class SeraphicApp : Application() {
     val week = MutableStateFlow<WeekUsage?>(null)
     val battery = MutableStateFlow(0)
     val next = MutableStateFlow<NextEvent?>(null)
+    /** This month's calendar, for the Plan widgets. */
+    val events = MutableStateFlow<List<app.seraphic.sys.CalEvent>>(emptyList())
     private val io = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override fun onCreate() {
@@ -62,6 +64,9 @@ class SeraphicApp : Application() {
         io.launch {
             battery.value = Battery.level(this@SeraphicApp)
             next.value = Cal.next(this@SeraphicApp)
+            val m = java.util.Calendar.getInstance().apply { set(java.util.Calendar.DAY_OF_MONTH, 1); set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0); set(java.util.Calendar.SECOND, 0) }
+            val from = m.timeInMillis; m.add(java.util.Calendar.MONTH, 1)
+            events.value = Cal.events(this@SeraphicApp, from, m.timeInMillis)
             today.value = Usage.today(this@SeraphicApp)
             store.rollover()
             Wallpapers.checkDaily(this@SeraphicApp)

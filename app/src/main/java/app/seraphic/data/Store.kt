@@ -60,6 +60,7 @@ data class Settings(
     val wallShuffle: Boolean = false,
     val wallDay: Int = 0,                // yyyymmdd of the last rotation or pick
     val widgets: List<Placed> = emptyList(),
+    val grids: List<String> = listOf("Widgets"),
 )
 
 class Store(private val ctx: Context) {
@@ -171,9 +172,23 @@ class Store(private val ctx: Context) {
     fun addWidget(p: Placed) = update { it.copy(widgets = it.widgets + p) }
     fun removeWidget(id: String) = update { s -> s.copy(widgets = s.widgets.filterNot { it.id == id }) }
     fun editWidget(id: String, f: (Placed) -> Placed) = update { s -> s.copy(widgets = s.widgets.map { if (it.id == id) f(it) else it }) }
-    fun moveWidget(id: String, by: Int) = update { s ->
-        val l = s.widgets.toMutableList(); val i = l.indexOfFirst { it.id == id }; val j = i + by
-        if (i >= 0 && j in l.indices) l.add(j, l.removeAt(i)); s.copy(widgets = l)
+    /** Moves widget [id] into [grid], just before widget [before] (or to the end of that grid). */
+    fun placeWidget(id: String, grid: Int, before: String?) = update { s ->
+        val w = s.widgets.firstOrNull { it.id == id } ?: return@update s
+        val l = s.widgets.filterNot { it.id == id }.toMutableList()
+        val at = before?.let { b -> l.indexOfFirst { it.id == b } }?.takeIf { it >= 0 }
+            ?: (l.indexOfLast { it.grid == grid }.takeIf { it >= 0 }?.plus(1) ?: l.size)
+        l.add(at, w.copy(grid = grid)); s.copy(widgets = l)
+    }
+    fun addGrid(name: String) = update { it.copy(grids = it.grids + name) }
+    fun renameGrid(i: Int, name: String) = update { s -> s.copy(grids = s.grids.mapIndexed { j, n -> if (j == i) name else n }) }
+    /** Removes grid [i] and its widgets; later grids shift down by one. Keeps at least one grid. */
+    fun removeGrid(i: Int) = update { s ->
+        if (s.grids.size <= 1) return@update s.copy(widgets = s.widgets.filterNot { it.grid == i })
+        s.copy(
+            grids = s.grids.filterIndexed { j, _ -> j != i },
+            widgets = s.widgets.filterNot { it.grid == i }.map { if (it.grid > i) it.copy(grid = it.grid - 1) else it },
+        )
     }
 
     // ---------- stats ----------
@@ -220,6 +235,7 @@ class Store(private val ctx: Context) {
             put("wallShuffle", s.wallShuffle)
             put("wallDay", s.wallDay)
             put("widgets", JSONArray(s.widgets.map { WidgetsJson.put(it) }))
+            put("grids", JSONArray(s.grids))
             put("todos", JSONArray(s.todos.map { JSONObject().put("id", it.id).put("text", it.text).put("done", it.done).put("note", it.note).put("doneAt", it.doneAt) }))
         }.toString()
 
@@ -259,6 +275,7 @@ class Store(private val ctx: Context) {
                 wallShuffle = o.optBoolean("wallShuffle", false),
                 wallDay = o.optInt("wallDay", 0),
                 widgets = o.optJSONArray("widgets").objs().mapNotNull { WidgetsJson.get(it) },
+                grids = o.optJSONArray("grids")?.let { a -> (0 until a.length()).map { a.getString(it) } }?.takeIf { it.isNotEmpty() } ?: listOf("Widgets"),
                 todos = o.optJSONArray("todos")?.let { a -> (0 until a.length()).map { i -> a.getJSONObject(i).let { Todo(it.getString("id"), it.getString("text"), it.optBoolean("done"), it.optString("note"), it.optLong("doneAt")) } } } ?: emptyList(),
             )
         }.getOrDefault(Settings())

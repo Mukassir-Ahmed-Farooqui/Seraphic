@@ -40,8 +40,11 @@ import app.seraphic.data.Placed
 import app.seraphic.data.WFamily
 import app.seraphic.data.WSize
 import app.seraphic.data.WStyle
-import app.seraphic.data.packRows
+import app.seraphic.sys.CalEvent
 import app.seraphic.sys.NextEvent
+import app.seraphic.data.Todo
+import app.seraphic.data.bento
+import app.seraphic.data.bentoRows
 import java.util.TimeZone
 
 /** What widgets read: the time and a few things the phone already knows. */
@@ -52,6 +55,12 @@ data class WData(
     val next: NextEvent? = null,
     val alarm: Long? = null,
     val battery: Int = 0,
+    /** This month's calendar events (empty without Calendar access). */
+    val events: List<CalEvent> = emptyList(),
+    val calendarOk: Boolean = true,
+    val todos: List<Todo> = emptyList(),
+    val onTodo: (String) -> Unit = {},
+    val onOpenToday: () -> Unit = {},
     /** False in previews and screenshots: no per-second tickers. */
     val live: Boolean = true,
 )
@@ -72,11 +81,13 @@ object Catalog {
     fun of(f: WFamily?) = if (f == null) all else all.filter { it.family == f }
 }
 
-/** Width and height of a widget when an S widget is [unit] wide; gaps are 20dp like the design grid. */
+const val GAP = 20
+
+/** Width and height of a widget when an S widget is [unit] wide, on the 4-column bento grid with 20dp gaps. */
 fun WSize.dims(unit: Dp): Pair<Dp, Dp> {
-    val w = if (wide) unit * 2 + 20.dp else unit
-    val h = when (this) { WSize.L -> unit * 2 + 20.dp; WSize.Wide, WSize.Tiny -> unit * (84f / 172f); else -> unit }
-    return w to h
+    val cell = (unit - GAP.dp) / 2
+    fun span(n: Int) = cell * n + GAP.dp * (n - 1)
+    return span(cols) to span(rows)
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -111,7 +122,7 @@ fun WidgetFrame(
                         onClick = { onTap?.invoke() },
                     ) else Modifier
                 )
-                .padding(18.dp),
+                .padding(horizontal = 18.dp, vertical = if (size.rows == 1) 12.dp else 18.dp),
             content = content,
         )
     }
@@ -119,51 +130,14 @@ fun WidgetFrame(
 
 /** A placed widget drawn with its kind's body. */
 @Composable
-fun PlacedWidget(p: Placed, d: WData, unit: Dp, setCfg: (Map<String, String>) -> Unit = {}, onLong: (() -> Unit)? = null, selected: Boolean = false) {
+fun PlacedWidget(
+    p: Placed, d: WData, unit: Dp, setCfg: (Map<String, String>) -> Unit = {}, onLong: (() -> Unit)? = null,
+    selected: Boolean = false, tapOverride: (() -> Unit)? = null,
+) {
     val k = Catalog.get(p.kind) ?: return
     val ctx = LocalContext.current
-    val w = W(p.size, d, p.cfg, setCfg)
-    WidgetFrame(p.size, p.style, unit, selected = selected, onTap = k.onTap?.let { t -> { t(w, ctx) } }, onLong = onLong) { k.body(this, w) }
-}
-
-/** Seraphic home's widgets, packed into rows, with an Add tile at the end. */
-@Composable
-fun WidgetArea(
-    items: List<Placed>, d: WData, modifier: Modifier = Modifier,
-    onLong: (String) -> Unit = {}, onCfg: (String, Map<String, String>) -> Unit = { _, _ -> }, onAdd: (() -> Unit)? = null,
-) {
-    BoxWithConstraints(modifier.fillMaxWidth()) {
-        val unit = (maxWidth - 20.dp) / 2
-        val sizes = items.map { it.size } + if (onAdd != null) listOf(WSize.S) else emptyList()
-        Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
-            packRows(sizes).forEach { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                    row.forEach { i ->
-                        if (i < items.size) { val p = items[i]; PlacedWidget(p, d, unit, { onCfg(p.id, it) }, { onLong(p.id) }) }
-                        else AddTile(unit, onAdd!!)
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun AddTile(unit: Dp, onAdd: () -> Unit) {
-    WidgetFrame(WSize.S, WStyle.Card, unit, onTap = onAdd) {
-        val c = S
-        Eyebrow("Add")
-        Column(Modifier.align(Alignment.Center).padding(top = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            val dash = c.faint
-            Box(
-                Modifier.size(60.dp).clip(CircleShape).drawBehind {
-                    drawCircle(dash, size.minDimension / 2 - 1.dp.toPx(), style = Stroke(1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))))
-                },
-                contentAlignment = Alignment.Center,
-            ) { Ico(I.plus, size = 22.dp, tint = c.muted) }
-            Txt("${Catalog.all.size} Seraphic widgets,\nmore each update", T.xs, Modifier.padding(top = 12.dp), color = c.muted, align = TextAlign.Center)
-        }
-    }
+    val w = W(p.size, if (tapOverride != null) d.copy(onTodo = {}, onOpenToday = {}) else d, p.cfg, setCfg)
+    WidgetFrame(p.size, p.style, unit, selected = selected, onTap = tapOverride ?: k.onTap?.let { t -> { t(w, ctx) } }, onLong = onLong) { k.body(this, w) }
 }
 
 /** A widget drawn at its real size and shrunk, for the picker. */

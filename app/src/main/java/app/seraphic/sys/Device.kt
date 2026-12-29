@@ -179,7 +179,29 @@ object Battery {
 
 data class NextEvent(val title: String, val begin: Long)
 
+data class CalEvent(val id: Long, val title: String, val begin: Long, val end: Long, val location: String, val allDay: Boolean)
+
 object Cal {
+    /** Event instances overlapping [from, to), all-day ones included, earliest first. */
+    @SuppressLint("MissingPermission")
+    fun events(ctx: Context, from: Long, to: Long, limit: Int = 200): List<CalEvent> {
+        if (!Perms.calendar(ctx)) return emptyList()
+        val uri = CalendarContract.Instances.CONTENT_URI.buildUpon().also {
+            android.content.ContentUris.appendId(it, from); android.content.ContentUris.appendId(it, to)
+        }.build()
+        return runCatching {
+            ctx.contentResolver.query(
+                uri, arrayOf(CalendarContract.Instances.EVENT_ID, CalendarContract.Instances.TITLE, CalendarContract.Instances.BEGIN,
+                    CalendarContract.Instances.END, CalendarContract.Instances.EVENT_LOCATION, CalendarContract.Instances.ALL_DAY),
+                null, null, "${CalendarContract.Instances.BEGIN} ASC",
+            )?.use { c ->
+                val out = ArrayList<CalEvent>()
+                while (c.moveToNext() && out.size < limit) out += CalEvent(c.getLong(0), c.getString(1) ?: "Event", c.getLong(2), c.getLong(3), c.getString(4) ?: "", c.getInt(5) == 1)
+                out
+            } ?: emptyList()
+        }.getOrDefault(emptyList())
+    }
+
     @SuppressLint("MissingPermission")
     fun next(ctx: Context): NextEvent? {
         if (!Perms.calendar(ctx)) return null

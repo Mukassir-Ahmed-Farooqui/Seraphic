@@ -98,7 +98,7 @@ fun WidgetFrame(
                     when (style) {
                         WStyle.Bare -> Modifier
                         WStyle.Glass -> Modifier.background(c.s1).drawBehind {
-                            drawRect(Brush.radialGradient(listOf(glow.copy(alpha = 0.10f), glow.copy(alpha = 0f)), Offset(size.width * 0.3f, 0f), 240.dp.toPx()))
+                            drawRect(Brush.radialGradient(listOf(glow.copy(alpha = 0.10f), glow.copy(alpha = 0f)), Offset(this.size.width * 0.3f, 0f), 240.dp.toPx()))
                         }
                         else -> Modifier.background(c.s1)
                     }

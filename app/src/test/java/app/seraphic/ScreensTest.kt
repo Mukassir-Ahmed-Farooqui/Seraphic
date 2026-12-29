@@ -58,6 +58,43 @@ class ScreensTest {
         listOf("Messages", "Maps", "Calendar", "Notes", "Spotify", "Camera").map { HomeItem(it, it) }, "1h 12m today",
     )
 
+    // ---------- Phase 3 widgets ----------
+    private val wd = WData(
+        now = 1798431060000L, tz = java.util.TimeZone.getTimeZone("Asia/Kolkata"),
+        next = app.seraphic.sys.NextEvent("Standup with Ayaan", 1798434000000L), alarm = 1798501800000L, battery = 78, live = false,
+    )
+    private fun pw(kind: String, size: app.seraphic.data.WSize, cfg: Map<String, String> = emptyMap()) =
+        app.seraphic.data.Placed(kind, kind, size, Catalog.get(kind)!!.style, cfg)
+
+    @Composable private fun WidgetPage(eyebrow: String, title: String, italic: String, sub: String, items: List<app.seraphic.data.Placed>) {
+        Body(padTop = 50.dp) {
+            Eyebrow(eyebrow, Modifier.padding(top = 14.dp))
+            Row(Modifier.padding(top = 6.dp)) { Txt(title, T.h1); Txt(italic, T.h1.copy(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)) }
+            Txt(sub, T.small, Modifier.padding(top = 6.dp), color = S.muted)
+            WidgetArea(items, wd, Modifier.padding(top = 18.dp))
+        }
+    }
+
+    @Test fun w01() = shot("w01-time") {
+        WidgetPage("Widgets · Time", "Time, ", "kept quietly", "Type-led clocks that sit like a magazine cover.", listOf(
+            pw("time.clock", app.seraphic.data.WSize.M), pw("time.analog", app.seraphic.data.WSize.S),
+            pw("time.day", app.seraphic.data.WSize.S), pw("time.world", app.seraphic.data.WSize.M),
+        ))
+    }
+    @Test fun w02() = shot("w02-moments") {
+        WidgetPage("Widgets · Time", "Moments ", "ahead", "Count down, follow the light, keep alarms one tap away.", listOf(
+            pw("time.countdown", app.seraphic.data.WSize.M, mapOf("title" to "Goa with the gang", "at" to "1799472000000")),
+            pw("time.sun", app.seraphic.data.WSize.S), pw("time.moon", app.seraphic.data.WSize.S),
+            pw("time.strip", app.seraphic.data.WSize.Wide), pw("time.alarm", app.seraphic.data.WSize.Tiny), pw("time.timer", app.seraphic.data.WSize.Tiny),
+        ))
+    }
+    @Test fun w09() = shot("w09-home-widgets") {
+        HomeScreen(home.copy(widgets = listOf(pw("time.clock", app.seraphic.data.WSize.M), pw("time.day", app.seraphic.data.WSize.S))), HomeActions(), wdata = wd)
+    }
+    @Test fun w10() = shot("w10-picker") {
+        Box(Modifier.fillMaxSize()) { WidgetPickerSheet(true, wd, {}, {}) }
+    }
+
     @Test fun s01() = shot("01-welcome") { WelcomeScreen {} }
     @Test fun s02() = shot("02-goals") { GoalsScreen(setOf("scroll", "sleep", "present"), {}, {}, {}) }
     @Test fun s03() = shot("03-reality") {

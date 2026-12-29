@@ -175,6 +175,8 @@ private fun Root(homePressed: MutableStateFlow<Int>, deepRule: MutableStateFlow<
     var partnerSheet by remember { mutableStateOf(false) }
     var lockSheet by remember { mutableStateOf(false) }
     var lockBusy by remember { mutableStateOf(false) }
+    var widgetPicker by remember { mutableStateOf(false) }
+    var widgetEdit by remember { mutableStateOf<String?>(null) }
     var focusMinutes by remember { mutableIntStateOf(50) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
 
@@ -183,10 +185,11 @@ private fun Root(homePressed: MutableStateFlow<Int>, deepRule: MutableStateFlow<
             "seraphic:intentions" -> route = Route.Intentions
             "seraphic:blocks" -> route = Route.Blocks
             "seraphic:lock" -> { route = Route.Home; lockSheet = true }
+            "seraphic:widgets" -> { route = Route.Home; widgetPicker = true }
             else -> { route = Route.Home; options = true }
         }
     }
-    fun closeAll() { sheetKey = null; folderId = null; options = false; pickFor = null; newBlock = null; picker = null; partnerSheet = false; lockSheet = false }
+    fun closeAll() { sheetKey = null; folderId = null; options = false; pickFor = null; newBlock = null; picker = null; partnerSheet = false; lockSheet = false; widgetPicker = false; widgetEdit = null }
     val dr by deepRule.collectAsState()
     LaunchedEffect(dr) { dr?.let { closeAll(); rulePkg = it; ruleBack = Route.Home; route = Route.Rule; deepRule.value = null } }
     val hp by homePressed.collectAsState()
@@ -214,6 +217,12 @@ private fun Root(homePressed: MutableStateFlow<Int>, deepRule: MutableStateFlow<
     val showOnHome = st.lockWall >= 0 && st.wallTarget != WallTarget.Lock
     val homeWall by produceState<ImageBitmap?>(null, st.lockWall, showOnHome) {
         value = if (showOnHome) withContext(Dispatchers.IO) { Wallpapers.decode(ctx, st.lockWall, 2)?.asImageBitmap() } else null
+    }
+    val wdata = remember(now, battery, next, resumeTick) {
+        WData(
+            now = now, is24 = DateFormat.is24HourFormat(ctx), next = next, battery = battery,
+            alarm = runCatching { ctx.getSystemService(android.app.AlarmManager::class.java)?.nextAlarmClock?.triggerTime }.getOrNull(),
+        )
     }
     val ins = rememberSystemInsets()
     SeraphicTheme(light) {
@@ -350,8 +359,11 @@ private fun Root(homePressed: MutableStateFlow<Int>, deepRule: MutableStateFlow<
                                 onSwipeUp = { drawerFilter = 0; route = Route.Drawer },
                                 onSwipeDown = { expandNotifications(ctx) },
                                 onLongPress = { options = true },
+                                onWidgetLong = { widgetEdit = it },
+                                onWidgetCfg = { id, cfg -> a.store.editWidget(id) { it.copy(cfg = cfg) } },
+                                onAddWidget = { widgetPicker = true },
                             ),
-                            homeWall,
+                            homeWall, wdata,
                         )
                         Route.Drawer -> {
                             BackHandler { route = Route.Home }
@@ -627,6 +639,18 @@ private fun Root(homePressed: MutableStateFlow<Int>, deepRule: MutableStateFlow<
                     ),
                     onDismiss = { lockSheet = false },
                 )
+                WidgetPickerSheet(widgetPicker, wdata.copy(live = false), onAdd = { p ->
+                    a.store.addWidget(p); widgetPicker = false; route = Route.Home
+                    say("${Catalog.get(p.kind)?.name ?: "Widget"} added. Hold it to change or remove it")
+                }, onDismiss = { widgetPicker = false })
+                val editing = st.widgets.firstOrNull { it.id == widgetEdit }
+                WidgetOptionsSheet(
+                    editing, st.widgets.indexOfFirst { it.id == widgetEdit }, st.widgets.size, wdata,
+                    onChange = { p -> a.store.editWidget(p.id) { p } },
+                    onMove = { by -> widgetEdit?.let { a.store.moveWidget(it, by) } },
+                    onRemove = { widgetEdit?.let { a.store.removeWidget(it) }; widgetEdit = null; say("Widget removed") },
+                    onDismiss = { widgetEdit = null },
+                )
                 Toast(if (toast != null) toastText else null)
             }
         }
@@ -651,7 +675,7 @@ private fun homeState(
             HomeItem(id, f.name, f.apps.count { byKey.containsKey(it) })
         } else byKey[id]?.let { HomeItem(id, st.renamed[id] ?: it.label) }
     }
-    return HomeState(time, date, sub, battery, st.todos, items, if (Usage.granted(ctx)) "${Usage.fmt(screenMs)} today" else "Screen time off")
+    return HomeState(time, date, sub, battery, st.todos, items, if (Usage.granted(ctx)) "${Usage.fmt(screenMs)} today" else "Screen time off", st.widgets)
 }
 
 /** Seraphic's own screens, findable from the app list and search like any app. */
@@ -661,12 +685,14 @@ object Shortcuts {
         DrawerApp("seraphic:intentions", "Intentions"),
         DrawerApp("seraphic:blocks", "Blocks & focus"),
         DrawerApp("seraphic:lock", "Lock screen"),
+        DrawerApp("seraphic:widgets", "Widgets"),
     )
     private val words = mapOf(
         "seraphic:options" to "seraphic settings options theme home permissions",
         "seraphic:intentions" to "seraphic intentions pause rules budget limit sessions",
         "seraphic:blocks" to "seraphic blocks block focus schedule detox strict partner",
-        "seraphic:lock" to "seraphic lock screen wallpaper eclipse seraph horizon",
+        "seraphic:lock" to "seraphic lock screen wallpaper wallpapers rotate gallery eclipse seraph horizon constellation crescent dawn feather grace halo ophanim orrery starfall",
+        "seraphic:widgets" to "seraphic widgets widget add clock analog world countdown sun moon alarm timer",
     )
     fun match(q: String) = if (q.length < 2) emptyList() else all.filter { d ->
         d.label.contains(q, true) || words.getValue(d.key).split(' ').any { it.startsWith(q, true) }

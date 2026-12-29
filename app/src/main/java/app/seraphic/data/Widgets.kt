@@ -78,7 +78,8 @@ object Sky {
         val c = Calendar.getInstance(tz).apply { timeInMillis = now; set(Calendar.HOUR_OF_DAY, 12); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0) }
         val noon = c.timeInMillis
         val jd = noon / 86_400_000.0 + 2440587.5
-        val n = jd - 2451545.0 + 0.0008
+        // Whole Julian day whose solar noon falls on this local day; a fractional day shifts the transit.
+        val n = Math.round(jd - 2451545.0 + lon / 360.0).toDouble()
         val jStar = n - lon / 360.0
         val m = Math.toRadians((357.5291 + 0.98560028 * jStar) % 360)
         val cEq = 1.9148 * sin(m) + 0.02 * sin(2 * m) + 0.0003 * sin(3 * m)

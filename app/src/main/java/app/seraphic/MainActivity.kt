@@ -220,7 +220,7 @@ private fun Root(homePressed: MutableStateFlow<Int>, deepRule: MutableStateFlow<
         value = if (showOnHome) withContext(Dispatchers.IO) { Wallpapers.decode(ctx, st.lockWall, 2)?.asImageBitmap() } else null
     }
     val events by a.events.collectAsState()
-    val daily by a.daily.collectAsState()
+    val daily: app.seraphic.sys.DailyUsage = a.daily.collectAsState().value
     val wdata = remember(now, battery, next, resumeTick, events, st.todos, daily, st.stats, st.focus) {
         WData(
             now = now, is24 = DateFormat.is24HourFormat(ctx), next = next, battery = battery,

@@ -136,6 +136,13 @@ fun BoxScope.WidgetOptionsSheet(
                     LiText("Date", SimpleDateFormat("EEE, d MMMM yyyy", Locale.getDefault()).format(Date(at)), Modifier.weight(1f)); Ico(I.cal, size = 18.dp, tint = c.muted)
                 }
             }
+            if (kind.id == "well.screen" || kind.id == "well.streak") {
+                Eyebrow("Daily goal", Modifier.padding(top = 20.dp))
+                val g = p.cfg["goal"]?.toIntOrNull() ?: 240
+                Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(60, 120, 180, 240, 300).forEach { m -> Chip("${m / 60}h", on = g == m, onClick = { onChange(p.copy(cfg = p.cfg + ("goal" to "$m"))) }) }
+                }
+            }
             if (kind.id == "plan.note" || kind.id == "plan.habits") {
                 val note = kind.id == "plan.note"
                 Eyebrow(if (note) "Note" else "Habits, one per line (up to 3)", Modifier.padding(top = 20.dp))

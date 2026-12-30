@@ -61,6 +61,14 @@ data class WData(
     val todos: List<Todo> = emptyList(),
     val onTodo: (String) -> Unit = {},
     val onOpenToday: () -> Unit = {},
+    /** Day-by-day usage, oldest first, today last (empty without Usage access). */
+    val daily: app.seraphic.sys.DailyUsage = app.seraphic.sys.DailyUsage(emptyList(), emptyList(), null),
+    val skipped: Int = 0,
+    val wonBackMs: Long = 0,
+    val focus: app.seraphic.data.Focus? = null,
+    val onFocus: (Int) -> Unit = {},
+    val onEndFocus: () -> Unit = {},
+    val onOpenFocus: () -> Unit = {},
     /** False in previews and screenshots: no per-second tickers. */
     val live: Boolean = true,
 )
@@ -76,7 +84,7 @@ class WKind(
 )
 
 object Catalog {
-    val all: List<WKind> by lazy { TimeWidgets.kinds + PlanWidgets.kinds }
+    val all: List<WKind> by lazy { TimeWidgets.kinds + PlanWidgets.kinds + WellWidgets.kinds }
     fun get(id: String) = all.firstOrNull { it.id == id }
     fun of(f: WFamily?) = if (f == null) all else all.filter { it.family == f }
 }
@@ -136,7 +144,7 @@ fun PlacedWidget(
 ) {
     val k = Catalog.get(p.kind) ?: return
     val ctx = LocalContext.current
-    val w = W(p.size, if (tapOverride != null) d.copy(onTodo = {}, onOpenToday = {}) else d, p.cfg, setCfg)
+    val w = W(p.size, if (tapOverride != null) d.copy(onTodo = {}, onOpenToday = {}, onFocus = {}, onOpenFocus = {}, onEndFocus = {}) else d, p.cfg, setCfg)
     WidgetFrame(p.size, p.style, unit, selected = selected, onTap = tapOverride ?: k.onTap?.let { t -> { t(w, ctx) } }, onLong = onLong) { k.body(this, w) }
 }
 

@@ -199,7 +199,7 @@ private fun Root(homePressed: MutableStateFlow<Int>, deepRule: MutableStateFlow<
     // Clock ticks on the minute
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(60_000 - now % 60_000) } }
-    LaunchedEffect(Unit) { a.refreshWeek() }
+    LaunchedEffect(resumeTick) { a.refreshWeek() }
 
     val byKey = remember(apps) { apps.associateBy { it.key } }
     val byPkg = remember(apps) { apps.associateBy { it.pkg } }
@@ -220,11 +220,15 @@ private fun Root(homePressed: MutableStateFlow<Int>, deepRule: MutableStateFlow<
         value = if (showOnHome) withContext(Dispatchers.IO) { Wallpapers.decode(ctx, st.lockWall, 2)?.asImageBitmap() } else null
     }
     val events by a.events.collectAsState()
-    val wdata = remember(now, battery, next, resumeTick, events, st.todos) {
+    val daily by a.daily.collectAsState()
+    val wdata = remember(now, battery, next, resumeTick, events, st.todos, daily, st.stats, st.focus) {
         WData(
             now = now, is24 = DateFormat.is24HourFormat(ctx), next = next, battery = battery,
             events = events, calendarOk = Perms.calendar(ctx), todos = st.todos,
             onTodo = { a.store.toggleTodo(it) }, onOpenToday = { route = Route.Today },
+            daily = daily, skipped = with(Store.Companion) { st.stats.rolled() }.skipped, wonBackMs = with(Store.Companion) { st.stats.rolled() }.wonBackMs, focus = st.focus,
+            onFocus = { m -> a.store.startFocus(m, Defaults.focusApps(ctx).toSet(), "Focus"); say("Focus on for $m min") },
+            onEndFocus = { a.store.endFocus() }, onOpenFocus = { route = Route.Blocks },
             alarm = runCatching { ctx.getSystemService(android.app.AlarmManager::class.java)?.nextAlarmClock?.triggerTime }.getOrNull(),
         )
     }

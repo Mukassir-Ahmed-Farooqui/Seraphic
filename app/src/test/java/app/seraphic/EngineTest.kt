@@ -189,6 +189,13 @@ class EngineTest {
         assertEquals(0, app.seraphic.ui.PlanWidgets.streak(setOf(7L), 10L))
     }
 
+    @Test fun underGoalStreakSkipsTodayAndEmptyDays() {
+        val h = 3_600_000L
+        assertEquals(2, app.seraphic.ui.WellWidgets.underGoalStreak(listOf(5 * h, 2 * h, 3 * h, 9 * h), 4 * h))
+        assertEquals(0, app.seraphic.ui.WellWidgets.underGoalStreak(listOf(2 * h, 0L, 1 * h), 4 * h))
+        assertEquals("2h 05", app.seraphic.ui.WellWidgets.hm(125 * 60_000L))
+    }
+
     @Test fun widgetJsonRoundTrips() {
         val p = app.seraphic.data.Placed("ab12", "time.countdown", app.seraphic.data.WSize.M, app.seraphic.data.WStyle.Glass, mapOf("title" to "Goa", "at" to "1767225600000"), grid = 1)
         assertEquals(p, app.seraphic.data.WidgetsJson.get(app.seraphic.data.WidgetsJson.put(p)))

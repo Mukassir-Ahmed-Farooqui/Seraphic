@@ -75,6 +75,9 @@ object Apps {
 data class AppUsage(val pkg: String, val ms: Long, val opens: Int)
 data class WeekUsage(val dailyAvgMs: Long, val dailyUnlocks: Int, val perApp: List<AppUsage>)
 
+/** Day-by-day screen time and unlocks, oldest first, today last. */
+data class DailyUsage(val ms: List<Long>, val unlocks: List<Int>, val firstUnlockToday: Long?)
+
 object Usage {
     fun granted(ctx: Context): Boolean {
         val ops = ctx.getSystemService(AppOpsManager::class.java)
@@ -126,6 +129,26 @@ object Usage {
         val days = ((now - from) / 86_400_000.0).coerceAtLeast(1.0)
         val (l, unlocks) = range(ctx, from, now)
         return WeekUsage((l.sumOf { it.ms } / days).toLong(), (unlocks / days).toInt(), l.map { it.copy(ms = (it.ms / days).toLong()) })
+    }
+
+    /** Screen time and unlocks for each of the last [days] days, oldest first; today runs up to now. */
+    fun daily(ctx: Context, days: Int = 14): DailyUsage {
+        if (!granted(ctx)) return DailyUsage(emptyList(), emptyList(), null)
+        val today = startOfToday(); val now = System.currentTimeMillis()
+        val ms = ArrayList<Long>(); val un = ArrayList<Int>()
+        for (i in days - 1 downTo 0) {
+            val from = Calendar.getInstance().apply { timeInMillis = today; add(Calendar.DAY_OF_YEAR, -i) }.timeInMillis
+            val to = if (i == 0) now else Calendar.getInstance().apply { timeInMillis = from; add(Calendar.DAY_OF_YEAR, 1) }.timeInMillis
+            val (l, u) = range(ctx, from, to); ms += l.sumOf { it.ms }; un += u
+        }
+        return DailyUsage(ms, un, firstUnlock(ctx, today, now))
+    }
+
+    private fun firstUnlock(ctx: Context, from: Long, to: Long): Long? {
+        val ev = runCatching { ctx.getSystemService(UsageStatsManager::class.java).queryEvents(from, to) }.getOrNull() ?: return null
+        val e = UsageEvents.Event()
+        while (ev.hasNextEvent()) { ev.getNextEvent(e); if (e.eventType == UsageEvents.Event.KEYGUARD_HIDDEN) return e.timeStamp }
+        return null
     }
 
     fun homePackages(ctx: Context): Set<String> {

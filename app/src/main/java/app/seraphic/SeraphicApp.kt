@@ -27,6 +27,8 @@ class SeraphicApp : Application() {
     val apps = MutableStateFlow<List<AppInfo>>(emptyList())
     val today = MutableStateFlow<List<AppUsage>>(emptyList())
     val week = MutableStateFlow<WeekUsage?>(null)
+    /** Last two weeks, day by day, for the Wellbeing widgets. */
+    val daily = MutableStateFlow(app.seraphic.sys.DailyUsage(emptyList(), emptyList(), null))
     val battery = MutableStateFlow(0)
     val next = MutableStateFlow<NextEvent?>(null)
     /** This month's calendar, for the Plan widgets. */
@@ -73,7 +75,12 @@ class SeraphicApp : Application() {
         }
     }
 
-    fun refreshWeek() { io.launch { week.value = if (Usage.granted(this@SeraphicApp)) Usage.week(this@SeraphicApp) else null } }
+    fun refreshWeek() {
+        io.launch {
+            week.value = if (Usage.granted(this@SeraphicApp)) Usage.week(this@SeraphicApp) else null
+            daily.value = Usage.daily(this@SeraphicApp)
+        }
+    }
 
     companion object {
         lateinit var instance: SeraphicApp; private set

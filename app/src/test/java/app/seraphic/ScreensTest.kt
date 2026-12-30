@@ -106,6 +106,19 @@ class ScreensTest {
             pw("plan.next", app.seraphic.data.WSize.M),
         ), wdp)
     }
+    @Test fun w05() = shot("w05-wellbeing") {
+        val h = 3_600_000L; val m = 60_000L
+        val dd = wdp.copy(
+            daily = app.seraphic.sys.DailyUsage(
+                listOf(3 * h, 3 * h, 2 * h, 3 * h, 2 * h, 2 * h, 3 * h, 2 * h + 30 * m, 3 * h + 20 * m, 2 * h + 50 * m, 4 * h + 30 * m, 3 * h + 50 * m, 1 * h + 50 * m, 2 * h + 12 * m),
+                listOf(40, 38, 41, 36, 39, 37, 40, 44, 38, 42, 35, 39, 30, 31), 1798428120000L),
+            skipped = 23, wonBackMs = 1 * h + 52 * m,
+        )
+        WidgetPage("Widgets · Wellbeing", "Time ", "won back", "Gentle numbers that reward you for looking away.", listOf(
+            pw("well.screen", app.seraphic.data.WSize.M), pw("well.won", app.seraphic.data.WSize.S), pw("well.unlocks", app.seraphic.data.WSize.S),
+            pw("well.focus", app.seraphic.data.WSize.M), pw("well.breathe", app.seraphic.data.WSize.S), pw("well.streak", app.seraphic.data.WSize.S),
+        ), dd)
+    }
     @Test fun w09() = shot("w09-widgets-page") {
         WidgetsScreen(
             listOf("Morning", "Focus"),

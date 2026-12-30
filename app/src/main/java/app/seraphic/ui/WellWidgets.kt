@@ -80,7 +80,7 @@ object WellWidgets {
                 if (days.isEmpty()) NoUsage(d)
                 Spacer(Modifier.weight(1f))
                 val max = (days.maxOrNull() ?: 1L).coerceAtLeast(1L)
-                val labels = days.indices.map { i -> SimpleDateFormat("EEEEE", Locale.getDefault()).format(Date(d.now - (days.size - 1 - i) * 86_400_000L)) }
+                val labels = days.indices.map { i -> SimpleDateFormat("EEE", Locale.getDefault()).format(Date(d.now - (days.size - 1 - i) * 86_400_000L)).take(1) }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     days.forEachIndexed { i, ms ->
                         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {

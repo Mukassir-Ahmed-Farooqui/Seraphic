@@ -11,6 +11,8 @@ import app.seraphic.sys.AppUsage
 import app.seraphic.sys.Apps
 import app.seraphic.sys.Battery
 import app.seraphic.sys.Cal
+import app.seraphic.sys.CalEvent
+import app.seraphic.sys.DailyUsage
 import app.seraphic.sys.NextEvent
 import app.seraphic.sys.Usage
 import app.seraphic.sys.Wallpapers
@@ -28,11 +30,11 @@ class SeraphicApp : Application() {
     val today = MutableStateFlow<List<AppUsage>>(emptyList())
     val week = MutableStateFlow<WeekUsage?>(null)
     /** Last two weeks, day by day, for the Wellbeing widgets. */
-    val daily = MutableStateFlow(app.seraphic.sys.DailyUsage(emptyList(), emptyList(), null))
+    val daily = MutableStateFlow(DailyUsage(emptyList(), emptyList(), null))
     val battery = MutableStateFlow(0)
     val next = MutableStateFlow<NextEvent?>(null)
     /** This month's calendar, for the Plan widgets. */
-    val events = MutableStateFlow<List<app.seraphic.sys.CalEvent>>(emptyList())
+    val events = MutableStateFlow<List<CalEvent>>(emptyList())
     private val io = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override fun onCreate() {

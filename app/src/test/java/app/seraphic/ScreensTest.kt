@@ -119,6 +119,41 @@ class ScreensTest {
             pw("well.focus", app.seraphic.data.WSize.M), pw("well.breathe", app.seraphic.data.WSize.S), pw("well.streak", app.seraphic.data.WSize.S),
         ), dd)
     }
+    private val wx = app.seraphic.sys.Wx(
+        "Hyderabad", 24, 1, true, 29, 17, 48, 6, 72,
+        listOf(Triple(10, 1, 24), Triple(11, 1, 26), Triple(12, 2, 27), Triple(13, 2, 28), Triple(14, 3, 28), Triple(15, 2, 27)),
+        listOf(app.seraphic.sys.WxDay(6, 1, 17, 29), app.seraphic.sys.WxDay(7, 2, 16, 28), app.seraphic.sys.WxDay(1, 3, 17, 27), app.seraphic.sys.WxDay(2, 61, 18, 25), app.seraphic.sys.WxDay(3, 1, 16, 28)),
+        0L,
+    )
+    private val city = mapOf("city" to "Hyderabad")
+    @Test fun w06() = shot("w06-weather") {
+        WidgetPage("Widgets · Weather", "Outside, ", "briefly", "Open-Meteo forecasts for the city you set. No account.", listOf(
+            pw("weather.now", app.seraphic.data.WSize.S, city), pw("weather.air", app.seraphic.data.WSize.S, city),
+            pw("weather.hourly", app.seraphic.data.WSize.M, city), pw("weather.days", app.seraphic.data.WSize.M, city),
+        ), wd.copy(weather = mapOf("hyderabad" to wx)))
+    }
+    @Test fun w07() = shot("w07-media") {
+        val m = app.seraphic.sys.MediaNow("Spotify", "com.spotify.music", "Pink + White", "Frank Ocean", null, true, 62_000, 184_000, null)
+        WidgetPage("Widgets · Media", "Play, ", "then put it down", "Music controls, battery, steps and a few quick toggles.", listOf(
+            pw("media.now", app.seraphic.data.WSize.M), pw("device.battery", app.seraphic.data.WSize.S), pw("device.steps", app.seraphic.data.WSize.S),
+            pw("media.mini", app.seraphic.data.WSize.Wide), pw("device.toggles", app.seraphic.data.WSize.Wide),
+        ), wd.copy(media = m, steps = 6420))
+    }
+    @Test fun w08() = shot("w08-everyday") {
+        val q = mapOf("^NSEI" to app.seraphic.sys.Quote("^NSEI", 26150.0, 0.42, 0L), "BTC-USD" to app.seraphic.sys.Quote("BTC-USD", 94000.0, -1.8, 0L), "INR=X" to app.seraphic.sys.Quote("INR=X", 85.62, 0.1, 0L))
+        WidgetPage("Widgets · Everyday", "The small ", "things", "A pass, your people, a line to keep and a photo.", listOf(
+            pw("every.pass", app.seraphic.data.WSize.M, mapOf("airline" to "IndiGo", "flight" to "6E 2134", "from" to "HYD", "to" to "GOI", "boards" to "07:40", "gate" to "24B", "seat" to "14C", "date" to "2027-01-04")),
+            pw("every.watch", app.seraphic.data.WSize.S), pw("every.photo", app.seraphic.data.WSize.S),
+            pw("every.people", app.seraphic.data.WSize.M, mapOf("people" to "Ammi|+910000000001;Ayaan Khan|+910000000002;Riya|+910000000003;Zoya|+910000000004")),
+            pw("every.quote", app.seraphic.data.WSize.M),
+        ), wd.copy(quotes = q))
+    }
+    @Test fun w11() = shot("w11-stack") {
+        val m = app.seraphic.sys.MediaNow("Spotify", "com.spotify.music", "Pink + White", "Frank Ocean", null, true, 62_000, 184_000, null)
+        WidgetPage("Widgets · Smart stack", "One tile, ", "what matters now", "Swipe through, or let it turn to music, a flight or your next event.", listOf(
+            pw("stack", app.seraphic.data.WSize.M, city), pw("app.host", app.seraphic.data.WSize.M, mapOf("label" to "Google Keep")),
+        ), wdp.copy(media = m, weather = mapOf("hyderabad" to wx)))
+    }
     @Test fun w09() = shot("w09-widgets-page") {
         WidgetsScreen(
             listOf("Morning", "Focus"),

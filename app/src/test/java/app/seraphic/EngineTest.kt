@@ -220,4 +220,19 @@ class EngineTest {
         val (d, w, y) = app.seraphic.data.Sky.progress(1798431060000L, TimeZone.getTimeZone("Asia/Kolkata"))
         assertTrue(d in 0.39f..0.42f); assertTrue(w in 0f..1f); assertTrue(y > 0.98f)
     }
+
+    @Test fun passTimeReadsDateAndBoarding() {
+        val tz = java.util.TimeZone.getTimeZone("Asia/Kolkata")
+        val t = app.seraphic.ui.PassTime.parse("2027-01-04", "07:40", tz)!!
+        org.junit.Assert.assertEquals(1799028600000L, t)
+        org.junit.Assert.assertNull(app.seraphic.ui.PassTime.parse("", "07:40", tz))
+        org.junit.Assert.assertNull(app.seraphic.ui.PassTime.parse("2027-13-40", "07:40", tz))
+    }
+
+    @Test fun peopleRoundTrip() {
+        val list = listOf("Ammi" to "+911", "Ayaan Khan" to "+922")
+        val cfg = mapOf("people" to app.seraphic.ui.EverydayWidgets.peopleCfg(list))
+        org.junit.Assert.assertEquals(list, app.seraphic.ui.EverydayWidgets.people(cfg))
+        org.junit.Assert.assertEquals("AK", app.seraphic.ui.EverydayWidgets.initials("Ayaan Khan"))
+    }
 }

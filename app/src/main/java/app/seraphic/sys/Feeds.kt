@@ -145,8 +145,8 @@ object Feeds {
 
     private fun publish() {
         val c = active ?: run { media.value = null; return }
-        val md = c.metadata
-        val title = md?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: md?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)
+        val md = c.metadata ?: run { media.value = null; return }
+        val title = md.getString(MediaMetadata.METADATA_KEY_TITLE) ?: md.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)
         if (title.isNullOrBlank()) { media.value = null; return }
         val label = runCatching { appCtx.packageManager.getApplicationLabel(appCtx.packageManager.getApplicationInfo(c.packageName, 0)).toString() }.getOrDefault(c.packageName)
         val st = c.playbackState

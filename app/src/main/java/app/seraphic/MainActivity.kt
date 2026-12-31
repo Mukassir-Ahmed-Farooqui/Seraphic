@@ -68,6 +68,7 @@ import app.seraphic.sys.NextEvent
 import app.seraphic.data.Partner
 import app.seraphic.sys.Perms
 import app.seraphic.sys.Feeds
+import app.seraphic.sys.AppHost
 import app.seraphic.data.Rule
 import app.seraphic.data.Schedule
 import app.seraphic.data.Settings
@@ -113,12 +114,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        app.seraphic.sys.AppHost.start(this)
+        AppHost.start(this)
     }
 
     override fun onStop() {
         super.onStop()
-        app.seraphic.sys.AppHost.stop(this)
+        AppHost.stop(this)
     }
 
     override fun onResume() {
@@ -226,7 +227,7 @@ private fun Root(homePressed: MutableStateFlow<Int>, deepRule: MutableStateFlow<
     fun placeHosted(id: Int, info: android.appwidget.AppWidgetProviderInfo) {
         val label = runCatching { info.loadLabel(ctx.packageManager) }.getOrNull() ?: "App widget"
         a.store.addWidget(app.seraphic.data.Placed(
-            kind = "app.host", size = app.seraphic.sys.AppHost.sizeFor(info, ctx.resources.displayMetrics.density), style = app.seraphic.data.WStyle.Card,
+            kind = "app.host", size = AppHost.sizeFor(info, ctx.resources.displayMetrics.density), style = app.seraphic.data.WStyle.Card,
             cfg = mapOf("id" to id.toString(), "label" to label), grid = widgetGrid.coerceIn(0, (st.grids.size - 1).coerceAtLeast(0)),
         ))
         hostPending = null; widgetPicker = false; route = Route.Widgets
@@ -235,7 +236,7 @@ private fun Root(homePressed: MutableStateFlow<Int>, deepRule: MutableStateFlow<
     val hostConfigure = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         val pend = hostPending ?: return@rememberLauncherForActivityResult
         if (r.resultCode == android.app.Activity.RESULT_OK) placeHosted(pend.first, pend.second)
-        else { app.seraphic.sys.AppHost.delete(ctx, pend.first); hostPending = null }
+        else { AppHost.delete(ctx, pend.first); hostPending = null }
     }
     fun configureOrPlace(id: Int, info: android.appwidget.AppWidgetProviderInfo) {
         hostPending = id to info
@@ -250,18 +251,18 @@ private fun Root(homePressed: MutableStateFlow<Int>, deepRule: MutableStateFlow<
     val hostBind = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         val pend = hostPending ?: return@rememberLauncherForActivityResult
         if (r.resultCode == android.app.Activity.RESULT_OK) configureOrPlace(pend.first, pend.second)
-        else { app.seraphic.sys.AppHost.delete(ctx, pend.first); hostPending = null; say("Not added") }
+        else { AppHost.delete(ctx, pend.first); hostPending = null; say("Not added") }
     }
     fun addHosted(info: android.appwidget.AppWidgetProviderInfo) {
-        val id = app.seraphic.sys.AppHost.allocate(ctx)
-        if (app.seraphic.sys.AppHost.bind(ctx, id, info.provider)) { configureOrPlace(id, info); return }
+        val id = AppHost.allocate(ctx)
+        if (AppHost.bind(ctx, id, info.provider)) { configureOrPlace(id, info); return }
         hostPending = id to info
         runCatching {
             hostBind.launch(Intent(android.appwidget.AppWidgetManager.ACTION_APPWIDGET_BIND)
                 .putExtra(android.appwidget.AppWidgetManager.EXTRA_APPWIDGET_ID, id)
                 .putExtra(android.appwidget.AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, info.provider)
                 .putExtra(android.appwidget.AppWidgetManager.EXTRA_APPWIDGET_PROVIDER_PROFILE, info.profile))
-        }.onFailure { app.seraphic.sys.AppHost.delete(ctx, id); hostPending = null; say("This widget can't be added") }
+        }.onFailure { AppHost.delete(ctx, id); hostPending = null; say("This widget can't be added") }
     }
 
     fun requestHome() {
@@ -753,7 +754,7 @@ private fun Root(homePressed: MutableStateFlow<Int>, deepRule: MutableStateFlow<
                     onChange = { p -> if (p.grid != editing?.grid) a.store.placeWidget(p.id, p.grid, null); a.store.editWidget(p.id) { p } },
                     onRemove = {
                         // Give another app's widget id back to the system so its app stops updating it.
-                        if (editing?.kind == "app.host") editing.cfg["id"]?.toIntOrNull()?.let { app.seraphic.sys.AppHost.delete(ctx, it) }
+                        if (editing?.kind == "app.host") editing.cfg["id"]?.toIntOrNull()?.let { AppHost.delete(ctx, it) }
                         widgetEdit?.let { a.store.removeWidget(it) }; widgetEdit = null; say("Widget removed")
                     },
                     onDismiss = { widgetEdit = null },

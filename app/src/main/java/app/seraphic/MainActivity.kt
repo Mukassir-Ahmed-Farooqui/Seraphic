@@ -67,6 +67,7 @@ import app.seraphic.data.Holding
 import app.seraphic.sys.NextEvent
 import app.seraphic.data.Partner
 import app.seraphic.sys.Perms
+import app.seraphic.sys.Feeds
 import app.seraphic.data.Rule
 import app.seraphic.data.Schedule
 import app.seraphic.data.Settings
@@ -108,6 +109,16 @@ class MainActivity : ComponentActivity() {
         /** Opens the intention rule editor for [pkg] (from the Shorts screen). */
         fun ruleIntent(ctx: android.content.Context, pkg: String): Intent =
             Intent(ctx, MainActivity::class.java).putExtra(EXTRA_RULE, pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        app.seraphic.sys.AppHost.start(this)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        app.seraphic.sys.AppHost.stop(this)
     }
 
     override fun onResume() {
@@ -210,6 +221,49 @@ private fun Root(homePressed: MutableStateFlow<Int>, deepRule: MutableStateFlow<
     val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { resumeTick++; a.refreshLive() }
     val homeRole = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { resumeTick++ }
 
+    // Other apps' widgets: allocate an id, get the user's permission to bind, run the app's setup, then place it.
+    var hostPending by remember { mutableStateOf<Pair<Int, android.appwidget.AppWidgetProviderInfo>?>(null) }
+    fun placeHosted(id: Int, info: android.appwidget.AppWidgetProviderInfo) {
+        val label = runCatching { info.loadLabel(ctx.packageManager) }.getOrNull() ?: "App widget"
+        a.store.addWidget(app.seraphic.data.Placed(
+            kind = "app.host", size = app.seraphic.sys.AppHost.sizeFor(info, ctx.resources.displayMetrics.density), style = app.seraphic.data.WStyle.Card,
+            cfg = mapOf("id" to id.toString(), "label" to label), grid = widgetGrid.coerceIn(0, (st.grids.size - 1).coerceAtLeast(0)),
+        ))
+        hostPending = null; widgetPicker = false; route = Route.Widgets
+        say("$label added. Hold it to rearrange")
+    }
+    val hostConfigure = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        val pend = hostPending ?: return@rememberLauncherForActivityResult
+        if (r.resultCode == android.app.Activity.RESULT_OK) placeHosted(pend.first, pend.second)
+        else { app.seraphic.sys.AppHost.delete(ctx, pend.first); hostPending = null }
+    }
+    fun configureOrPlace(id: Int, info: android.appwidget.AppWidgetProviderInfo) {
+        hostPending = id to info
+        val conf = info.configure ?: return placeHosted(id, info)
+        val started = runCatching {
+            hostConfigure.launch(Intent(android.appwidget.AppWidgetManager.ACTION_APPWIDGET_CONFIGURE).setComponent(conf)
+                .putExtra(android.appwidget.AppWidgetManager.EXTRA_APPWIDGET_ID, id))
+        }.isSuccess
+        // A setup screen we may not open (not exported): place the widget with its defaults.
+        if (!started) placeHosted(id, info)
+    }
+    val hostBind = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        val pend = hostPending ?: return@rememberLauncherForActivityResult
+        if (r.resultCode == android.app.Activity.RESULT_OK) configureOrPlace(pend.first, pend.second)
+        else { app.seraphic.sys.AppHost.delete(ctx, pend.first); hostPending = null; say("Not added") }
+    }
+    fun addHosted(info: android.appwidget.AppWidgetProviderInfo) {
+        val id = app.seraphic.sys.AppHost.allocate(ctx)
+        if (app.seraphic.sys.AppHost.bind(ctx, id, info.provider)) { configureOrPlace(id, info); return }
+        hostPending = id to info
+        runCatching {
+            hostBind.launch(Intent(android.appwidget.AppWidgetManager.ACTION_APPWIDGET_BIND)
+                .putExtra(android.appwidget.AppWidgetManager.EXTRA_APPWIDGET_ID, id)
+                .putExtra(android.appwidget.AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, info.provider)
+                .putExtra(android.appwidget.AppWidgetManager.EXTRA_APPWIDGET_PROVIDER_PROFILE, info.profile))
+        }.onFailure { app.seraphic.sys.AppHost.delete(ctx, id); hostPending = null; say("This widget can't be added") }
+    }
+
     fun requestHome() {
         if (Perms.isHome(ctx)) { Apps.safeStart(ctx, Intent(android.provider.Settings.ACTION_HOME_SETTINGS)); return }
         runCatching { homeRole.launch(Perms.homeIntent(ctx)) }.onFailure { Apps.safeStart(ctx, Intent(android.provider.Settings.ACTION_HOME_SETTINGS)) }
@@ -221,7 +275,26 @@ private fun Root(homePressed: MutableStateFlow<Int>, deepRule: MutableStateFlow<
     }
     val events by a.events.collectAsState()
     val daily: app.seraphic.sys.DailyUsage = a.daily.collectAsState().value
-    val wdata = remember(now, battery, next, resumeTick, events, st.todos, daily, st.stats, st.focus) {
+    val wx by Feeds.weather.collectAsState()
+    val quotes by Feeds.quotes.collectAsState()
+    val media by Feeds.media.collectAsState()
+    val steps by Feeds.steps.collectAsState()
+    val photo by Feeds.photo.collectAsState()
+    // Fetch only what the placed widgets show; the short wait lets typing in a city field settle first.
+    LaunchedEffect(now / 600_000, resumeTick, st.widgets) {
+        delay(1500)
+        val kinds = st.widgets.flatMap { p -> if (p.kind == "stack") StackWidget.kids(p.cfg) + p.kind else listOf(p.kind) }.toSet()
+        val cities = st.widgets.filter { it.kind.startsWith("weather.") || it.kind == "stack" }.mapNotNull { it.cfg["city"]?.takeIf { c -> c.isNotBlank() } }
+        val symbols = st.widgets.filter { it.kind == "every.watch" }.flatMap { EverydayWidgets.symbols(it.cfg) }
+        Feeds.refresh(ctx, cities, symbols, "device.steps" in kinds, "every.photo" in kinds)
+    }
+    fun askFor(what: String) {
+        when (what) {
+            "steps" -> if (android.os.Build.VERSION.SDK_INT >= 29) permLauncher.launch(Manifest.permission.ACTIVITY_RECOGNITION)
+            "photos" -> permLauncher.launch(if (android.os.Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_IMAGES else Manifest.permission.READ_EXTERNAL_STORAGE)
+        }
+    }
+    val wdata = remember(now, battery, next, resumeTick, events, st.todos, daily, st.stats, st.focus, wx, quotes, media, steps, photo, light) {
         WData(
             now = now, is24 = DateFormat.is24HourFormat(ctx), next = next, battery = battery,
             events = events, calendarOk = Perms.calendar(ctx), todos = st.todos,
@@ -230,6 +303,10 @@ private fun Root(homePressed: MutableStateFlow<Int>, deepRule: MutableStateFlow<
             onFocus = { m -> a.store.startFocus(m, Defaults.focusApps(ctx).toSet(), "Focus"); say("Focus on for $m min") },
             onEndFocus = { a.store.endFocus() }, onOpenFocus = { route = Route.Blocks },
             alarm = runCatching { ctx.getSystemService(android.app.AlarmManager::class.java)?.nextAlarmClock?.triggerTime }.getOrNull(),
+            weather = wx, quotes = quotes, media = media, notifOk = Perms.notifications(ctx),
+            steps = steps, stepsOk = Feeds.stepsGranted(ctx), photo = photo, photosOk = Feeds.photosGranted(ctx),
+            onAsk = { askFor(it) },
+            onToggleTheme = { a.store.update { it.copy(theme = if (light) ThemeMode.Dark else ThemeMode.Paper) } },
         )
     }
     val ins = rememberSystemInsets()
@@ -669,12 +746,16 @@ private fun Root(homePressed: MutableStateFlow<Int>, deepRule: MutableStateFlow<
                 WidgetPickerSheet(widgetPicker, wdata.copy(live = false), onAdd = { p ->
                     a.store.addWidget(p.copy(grid = widgetGrid.coerceIn(0, st.grids.size - 1))); widgetPicker = false; route = Route.Widgets
                     say("${Catalog.get(p.kind)?.name ?: "Widget"} added. Hold it to rearrange")
-                }, onDismiss = { widgetPicker = false })
+                }, onDismiss = { widgetPicker = false }, onApp = { addHosted(it) })
                 val editing = st.widgets.firstOrNull { it.id == widgetEdit }
                 WidgetOptionsSheet(
                     editing, st.grids, wdata,
                     onChange = { p -> if (p.grid != editing?.grid) a.store.placeWidget(p.id, p.grid, null); a.store.editWidget(p.id) { p } },
-                    onRemove = { widgetEdit?.let { a.store.removeWidget(it) }; widgetEdit = null; say("Widget removed") },
+                    onRemove = {
+                        // Give another app's widget id back to the system so its app stops updating it.
+                        if (editing?.kind == "app.host") editing.cfg["id"]?.toIntOrNull()?.let { app.seraphic.sys.AppHost.delete(ctx, it) }
+                        widgetEdit?.let { a.store.removeWidget(it) }; widgetEdit = null; say("Widget removed")
+                    },
                     onDismiss = { widgetEdit = null },
                 )
                 Toast(if (toast != null) toastText else null)
@@ -718,7 +799,7 @@ object Shortcuts {
         "seraphic:intentions" to "seraphic intentions pause rules budget limit sessions",
         "seraphic:blocks" to "seraphic blocks block focus schedule detox strict partner",
         "seraphic:lock" to "seraphic lock screen wallpaper wallpapers rotate gallery eclipse seraph horizon constellation crescent dawn feather grace halo ophanim orrery starfall",
-        "seraphic:widgets" to "seraphic widgets widget add clock analog world countdown sun moon alarm timer",
+        "seraphic:widgets" to "seraphic widgets widget add clock analog world countdown sun moon alarm timer weather air music player battery steps toggles pass people quote photo watchlist stack",
     )
     fun match(q: String) = if (q.length < 2) emptyList() else all.filter { d ->
         d.label.contains(q, true) || words.getValue(d.key).split(' ').any { it.startsWith(q, true) }

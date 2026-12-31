@@ -65,9 +65,14 @@ private fun SizeChips(sizes: List<WSize>, selected: WSize, onPick: (WSize) -> Un
 
 // ---------------------------------------------------------------- w10 Add a widget
 @Composable
-fun BoxScope.WidgetPickerSheet(visible: Boolean, d: WData, onAdd: (Placed) -> Unit, onDismiss: () -> Unit) {
+fun BoxScope.WidgetPickerSheet(
+    visible: Boolean, d: WData, onAdd: (Placed) -> Unit, onDismiss: () -> Unit,
+    onApp: (android.appwidget.AppWidgetProviderInfo) -> Unit = {},
+) {
     val c = S
+    val ctx = LocalContext.current
     var family by remember { mutableStateOf<WFamily?>(null) }
+    var others by remember { mutableStateOf(false) }
     var kindId by remember { mutableStateOf(Catalog.all.first().id) }
     val kind = Catalog.get(kindId) ?: Catalog.all.first()
     var size by remember(kindId) { mutableStateOf(kind.sizes.first()) }
@@ -77,8 +82,23 @@ fun BoxScope.WidgetPickerSheet(visible: Boolean, d: WData, onAdd: (Placed) -> Un
             Txt("Add a widget", T.h2); IconBtn(I.search, bordered = true, iconSize = 18.dp)
         }
         Row(Modifier.padding(top = 16.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Chip("All", on = family == null, height = 40.dp, fontSize = 15f, padH = 18.dp, onClick = { family = null })
-            WFamily.entries.forEach { f -> Chip(f.label, on = family == f, height = 40.dp, fontSize = 15f, padH = 18.dp, onClick = { family = f }) }
+            Chip("All", on = family == null && !others, height = 40.dp, fontSize = 15f, padH = 18.dp, onClick = { family = null; others = false })
+            WFamily.entries.forEach { f -> Chip(f.label, on = family == f && !others, height = 40.dp, fontSize = 15f, padH = 18.dp, onClick = { family = f; others = false }) }
+            Chip("Other apps", on = others, height = 40.dp, fontSize = 15f, padH = 18.dp, onClick = { others = true })
+        }
+        if (others) {
+            // Widgets other apps offer, hosted inside Seraphic's widget page.
+            val providers = remember(visible, others) { app.seraphic.sys.AppHost.providers(ctx) }
+            Eyebrow("From your apps", Modifier.padding(top = 22.dp))
+            if (providers.isEmpty()) Txt("No other app on this phone offers widgets.", T.p, Modifier.padding(top = 12.dp), color = c.muted)
+            Column(Modifier.padding(top = 6.dp).heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
+                providers.forEachIndexed { i, pr ->
+                    Li(last = i == providers.lastIndex, onClick = { onApp(pr.info) }) {
+                        LiText(pr.label, pr.app, Modifier.weight(1f)); Ico(I.plus, size = 18.dp, tint = c.halo)
+                    }
+                }
+            }
+            return@Sheet
         }
         val list = Catalog.of(family)
         Eyebrow(if (family == null) "Suggested for you" else family!!.label, Modifier.padding(top = 22.dp))
@@ -162,6 +182,51 @@ fun BoxScope.WidgetOptionsSheet(
                 val mins = p.cfg["mins"]?.toIntOrNull() ?: 5
                 Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(1, 5, 10, 25, 50).forEach { m -> Chip("${m}m", on = m == mins, onClick = { onChange(p.copy(cfg = p.cfg + ("mins" to m.toString()))) }) }
+                }
+            }
+            if (kind.id == "device.steps") {
+                Eyebrow("Daily goal", Modifier.padding(top = 20.dp))
+                val g = p.cfg["goal"]?.toIntOrNull() ?: 10_000
+                Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(5_000, 8_000, 10_000, 12_000).forEach { n -> Chip("${n / 1000}k", on = g == n, onClick = { onChange(p.copy(cfg = p.cfg + ("goal" to "$n"))) }) }
+                }
+            }
+            if (kind.id == "every.people") {
+                Eyebrow("People, one per line: name, number (up to 4)", Modifier.padding(top = 20.dp))
+                var text by remember(p.id) { mutableStateOf(EverydayWidgets.people(p.cfg).joinToString("\n") { "${it.first}, ${it.second}" }) }
+                InputBox(Modifier.padding(top = 10.dp), height = 140.dp) {
+                    BasicTextField(
+                        text, { v ->
+                            text = v
+                            val list = v.lines().mapNotNull { l -> val i = l.lastIndexOf(','); if (i <= 0) null else l.substring(0, i).trim() to l.substring(i + 1).trim() }
+                                .filter { it.first.isNotEmpty() && it.second.isNotEmpty() }
+                            onChange(p.copy(cfg = p.cfg + ("people" to EverydayWidgets.peopleCfg(list))))
+                        }, Modifier.weight(1f).padding(vertical = 14.dp),
+                        textStyle = T.ui(15.5f).copy(color = c.text), cursorBrush = SolidColor(c.halo),
+                    )
+                }
+            }
+            if (kind.id == "stack") {
+                Eyebrow("In this stack", Modifier.padding(top = 20.dp))
+                val kids = StackWidget.kids(p.cfg)
+                val choices = Catalog.all.filter { !it.hidden && it.id != "stack" && WSize.M in it.sizes }
+                Row(Modifier.padding(top = 10.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    choices.forEach { k ->
+                        Chip(k.name, on = k.id in kids, onClick = {
+                            val next = if (k.id in kids) kids - k.id else kids + k.id
+                            onChange(p.copy(cfg = p.cfg + ("kids" to next.joinToString(","))))
+                        })
+                    }
+                }
+            }
+            kind.fields.forEach { (key, label) ->
+                Eyebrow(label, Modifier.padding(top = 20.dp))
+                var v by remember(p.id, key) { mutableStateOf(p.cfg[key].orEmpty()) }
+                InputBox(Modifier.padding(top = 10.dp)) {
+                    BasicTextField(
+                        v, { nv -> v = nv; onChange(p.copy(cfg = p.cfg + (key to nv))) }, Modifier.weight(1f), singleLine = true,
+                        textStyle = T.ui(15.5f).copy(color = c.text), cursorBrush = SolidColor(c.halo),
+                    )
                 }
             }
             if (kind.sizes.size > 1) { Eyebrow("Size", Modifier.padding(top = 20.dp)); SizeChips(kind.sizes, p.size) { onChange(p.copy(size = it)) } }

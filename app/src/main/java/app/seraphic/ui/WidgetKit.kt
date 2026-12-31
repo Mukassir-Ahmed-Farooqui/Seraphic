@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+
 package app.seraphic.ui
 
 import android.content.Context
@@ -69,6 +71,17 @@ data class WData(
     val onFocus: (Int) -> Unit = {},
     val onEndFocus: () -> Unit = {},
     val onOpenFocus: () -> Unit = {},
+    // Feeds for Weather, Media & device and Everyday.
+    val weather: Map<String, app.seraphic.sys.Wx> = emptyMap(),
+    val quotes: Map<String, app.seraphic.sys.Quote> = emptyMap(),
+    val media: app.seraphic.sys.MediaNow? = null,
+    val notifOk: Boolean = true,
+    val steps: Int? = null,
+    val stepsOk: Boolean = true,
+    val photo: app.seraphic.sys.DayPhoto? = null,
+    val photosOk: Boolean = true,
+    val onAsk: (String) -> Unit = {},
+    val onToggleTheme: () -> Unit = {},
     /** False in previews and screenshots: no per-second tickers. */
     val live: Boolean = true,
 )
@@ -80,13 +93,19 @@ class WKind(
     val id: String, val name: String, val family: WFamily, val sizes: List<WSize>,
     val style: WStyle = WStyle.Card,
     val onTap: ((W, Context) -> Unit)? = null,
+    /** Draws edge to edge (a photo, another app's widget) instead of inside the 18dp padding. */
+    val bleed: Boolean = false,
+    /** Text settings shown in the widget's options: key to label. */
+    val fields: List<Pair<String, String>> = emptyList(),
+    /** Not offered in the picker (placed another way, like other apps' widgets). */
+    val hidden: Boolean = false,
     val body: @Composable BoxScope.(W) -> Unit,
 )
 
 object Catalog {
-    val all: List<WKind> by lazy { TimeWidgets.kinds + PlanWidgets.kinds + WellWidgets.kinds }
+    val all: List<WKind> by lazy { TimeWidgets.kinds + PlanWidgets.kinds + WellWidgets.kinds + WeatherWidgets.kinds + MediaWidgets.kinds + EverydayWidgets.kinds + listOf(StackWidget.kind, AppHostWidget.kind) }
     fun get(id: String) = all.firstOrNull { it.id == id }
-    fun of(f: WFamily?) = if (f == null) all else all.filter { it.family == f }
+    fun of(f: WFamily?) = all.filter { !it.hidden && (f == null || it.family == f) }
 }
 
 const val GAP = 20
@@ -102,7 +121,7 @@ fun WSize.dims(unit: Dp): Pair<Dp, Dp> {
 @Composable
 fun WidgetFrame(
     size: WSize, style: WStyle, unit: Dp, modifier: Modifier = Modifier, selected: Boolean = false,
-    onTap: (() -> Unit)? = null, onLong: (() -> Unit)? = null, content: @Composable BoxScope.() -> Unit,
+    onTap: (() -> Unit)? = null, onLong: (() -> Unit)? = null, pad: Boolean = true, content: @Composable BoxScope.() -> Unit,
 ) {
     val (w, h) = size.dims(unit)
     val haptic = LocalHapticFeedback.current
@@ -130,7 +149,7 @@ fun WidgetFrame(
                         onClick = { onTap?.invoke() },
                     ) else Modifier
                 )
-                .padding(horizontal = 18.dp, vertical = if (size.rows == 1) 12.dp else 18.dp),
+                .then(if (pad) Modifier.padding(horizontal = 18.dp, vertical = if (size.rows == 1) 12.dp else 18.dp) else Modifier),
             content = content,
         )
     }
@@ -144,8 +163,12 @@ fun PlacedWidget(
 ) {
     val k = Catalog.get(p.kind) ?: return
     val ctx = LocalContext.current
-    val w = W(p.size, if (tapOverride != null) d.copy(onTodo = {}, onOpenToday = {}, onFocus = {}, onOpenFocus = {}, onEndFocus = {}) else d, p.cfg, setCfg)
-    WidgetFrame(p.size, p.style, unit, selected = selected, onTap = tapOverride ?: k.onTap?.let { t -> { t(w, ctx) } }, onLong = onLong) { k.body(this, w) }
+    val w = W(p.size, if (tapOverride != null) d.copy(onTodo = {}, onOpenToday = {}, onFocus = {}, onOpenFocus = {}, onEndFocus = {}, onAsk = {}, onToggleTheme = {}) else d, p.cfg, setCfg)
+    WidgetFrame(p.size, p.style, unit, selected = selected, onTap = tapOverride ?: k.onTap?.let { t -> { t(w, ctx) } }, onLong = onLong, pad = !k.bleed) {
+        k.body(this, w)
+        // While editing, a cover takes the taps so even another app's widget opens its options.
+        if (tapOverride != null) Box(Modifier.matchParentSize().combinedClickable(remember { MutableInteractionSource() }, null, onClick = tapOverride))
+    }
 }
 
 /** A widget drawn at its real size and shrunk, for the picker. */
@@ -154,6 +177,6 @@ fun WidgetPreview(kind: WKind, size: WSize, style: WStyle, d: WData, scale: Floa
     val unit = 172.dp
     val (w, h) = size.dims(unit)
     Box(Modifier.size(w * scale, h * scale).tap(scaleTo = 0.97f, onClick = onClick), contentAlignment = Alignment.Center) {
-        Box(Modifier.requiredSize(w, h).graphicsLayer { scaleX = scale; scaleY = scale }) { WidgetFrame(size, style, unit, selected = selected) { kind.body(this, W(size, d.copy(live = false))) } }
+        Box(Modifier.requiredSize(w, h).graphicsLayer { scaleX = scale; scaleY = scale }) { WidgetFrame(size, style, unit, selected = selected, pad = !kind.bleed) { kind.body(this, W(size, d.copy(live = false))) } }
     }
 }
